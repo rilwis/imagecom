@@ -1,0 +1,30 @@
+[package]
+name = "core_img"
+version = "1.0.0"
+edition = "2021"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+imagequant = "4.4.1"
+libc = "0.2.192"
+libdeflater = "1.27.1"
+libwebp-sys = "0.14.5"
+mozjpeg-sys = { version = "2.2.3", features = ["icc_io"] }
+oxipng = { version = "10.2.1", default-features = false, features = ["parallel"] }
+rgb = "0.8.53"
+
+[build-dependencies]
+cc = "1.15.0"
+
+[profile.release]
+# Smallest code. The hot loops are hand-written SIMD, so measured speed stays the same;
+# only libwebp gets slower at "z".
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+strip = "debuginfo"
+
+[profile.release.package.libwebp-sys]
+opt-level = "s"

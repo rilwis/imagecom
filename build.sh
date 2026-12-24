@@ -1,0 +1,61 @@
+#!/bin/zsh
+# ./build.sh        builds build/Imagecom.app
+# ./build.sh test   runs the tests
+set -euo pipefail
+cd "${0:A:h}"
+export MACOSX_DEPLOYMENT_TARGET=13.0
+mkdir -p build
+cargo build --release --quiet --manifest-path core/Cargo.toml
+
+flags=(-target arm64-apple-macosx13.0 -swift-version 5 -import-objc-header core/core.h core/target/release/libcore_img.a)
+# A leftover file from an old Command Line Tools install breaks `import Foundation`.
+# Hide it from the compiler instead of touching the system.
+dir=/Library/Developer/CommandLineTools/usr/include/swift
+if [[ -f $dir/module.modulemap && -f $dir/bridging.modulemap ]]; then
+  : > build/empty.modulemap
+  print -r -- "{\"version\":0,\"case-sensitive\":false,\"roots\":[{\"type\":\"file\",\"name\":\"$dir/module.modulemap\",\"external-contents\":\"$PWD/build/empty.modulemap\"}]}" > build/overlay.yaml
+  flags+=(-vfsoverlay build/overlay.yaml -Xcc -ivfsoverlay -Xcc build/overlay.yaml)
+fi
+
+if [[ ${1:-} == test ]]; then
+  swiftc $flags -O app/{Pixels,Compressor,Updater}.swift tests/main.swift -o build/tests
+  exec build/tests
+fi
+
+if [[ ! -f app/AppIcon.icns ]]; then
+  swiftc $flags -parse-as-library app/{Pixels,Compressor}.swift icon.swift -o build/icon
+  build/icon app/AppIcon.icns
+fi
+
+out=build/Imagecom.app/Contents
+rm -rf build/Imagecom.app
+mkdir -p $out/{MacOS,Resources}
+swiftc $flags -Osize -wmo -Xlinker -dead_strip app/*.swift -o $out/MacOS/Imagecom
+strip -x $out/MacOS/Imagecom
+cp app/Info.plist $out/
+cp app/AppIcon.icns $out/Resources/
+cp app/Licenses.txt $out/Resources/
+
+# A fixed self-signed certificate: updates are accepted only when signed with the same one,
+# and macOS keeps folder permissions between versions. Back up .signing; it is never committed.
+kc=$PWD/.signing/imagecom.keychain-db
+if [[ ! -f $kc ]]; then
+  mkdir -p .signing && chmod 700 .signing
+  pass=$(uuidgen); (umask 077; print -r -- $pass > .signing/password)
+  /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 7300 -subj "/CN=Imagecom Local" \
+    -keyout .signing/key.pem -out .signing/cert.pem \
+    -config <(printf '[req]\ndistinguished_name=d\nx509_extensions=e\n[d]\n[e]\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\nbasicConstraints=critical,CA:false\n') 2>/dev/null
+  /usr/bin/openssl pkcs12 -export -inkey .signing/key.pem -in .signing/cert.pem -out .signing/id.p12 -passout pass:$pass
+  security create-keychain -p $pass $kc
+  security import .signing/id.p12 -k $kc -P $pass -T /usr/bin/codesign >/dev/null
+  security set-key-partition-list -S apple-tool:,apple: -s -k $pass $kc >/dev/null
+  rm .signing/key.pem .signing/id.p12
+fi
+security unlock-keychain -p "$(<.signing/password)" $kc
+hash=$(/usr/bin/openssl x509 -in .signing/cert.pem -noout -fingerprint -sha1 | cut -d= -f2 | tr -d :)
+# codesign only sees keychains on the search list: add ours, then restore the list.
+old=("${(@f)$(security list-keychains -d user | sed -E 's/^ *"(.*)"$/\1/')}")
+trap 'security list-keychains -d user -s $old' EXIT
+security list-keychains -d user -s $old $kc
+codesign --force --sign $hash --keychain $kc build/Imagecom.app
+du -sh build/Imagecom.app

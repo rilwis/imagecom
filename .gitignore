@@ -1,0 +1,4 @@
+build/
+core/target/
+.signing/
+.DS_Store
