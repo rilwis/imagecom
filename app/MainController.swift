@@ -116,8 +116,8 @@ final class MainController: NSViewController {
         updateButton.target = self
         updateButton.action = #selector(update)
         updateButton.isHidden = true
-        updateButton.toolTip = "Installed when you quit. Click to relaunch now."
         updater.onChange = { [weak self] in self?.refresh() }
+        updater.isBusy = { [weak self] in self?.isBusy == true || NSApp.modalWindow != nil || self?.view.window?.attachedSheet != nil }
         updater.start()
     }
 
@@ -287,9 +287,9 @@ final class MainController: NSViewController {
         let current = settings
         againButton.bezelColor = finished.contains { $0.settings != current } ? .controlAccentColor : nil
         let pending = items.filter(\.isPending).count
-        updateButton.isHidden = updater.available == nil
+        updateButton.isHidden = updater.failed == nil
         updateButton.isEnabled = pending == 0 && !isUpdating
-        updateButton.title = isUpdating ? "Updating…" : "Update to \(updater.available?.tag_name ?? "")"
+        updateButton.title = isUpdating ? "Updating…" : "Update to \(updater.failed ?? "")"
         var before = 0, after = 0
         for case .done(let r) in items.map(\.state) {
             guard let best = r.outputs.map(\.bytes).min() else { continue }

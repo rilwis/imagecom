@@ -29,7 +29,7 @@ You need macOS 13 or later on a Mac with Apple Silicon.
 2. Move **Imagecom** to your **Applications** folder and open it.
 3. Imagecom is not notarized by Apple, so macOS blocks it the first time. Click **Done**, go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to Imagecom. You only do this once.
 
-Imagecom updates itself. It checks GitHub for a new version when it starts and then once a day, downloads it in the background, checks its signature and installs it when you quit. To switch right away, click **Update to…** at the bottom of the window. This is the only time Imagecom uses the network.
+Imagecom keeps itself up to date, so there is nothing for you to do. It checks GitHub for a new version when it starts and then once a day, downloads it in the background and checks its signature. The new version is installed when you quit, or after the app has been left unused for 30 minutes. This is the only time Imagecom uses the network.
 
 ## Use
 
@@ -63,17 +63,6 @@ New files are saved next to the original and never overwrite an existing file. I
 - JPG, HEIC and AVIF photos are already lossy. Imagecom can repack a JPG without loss, but HEIC and AVIF only get a lossy version unless you resize them.
 - Animated images and multi-page TIFFs are skipped.
 
-## Build from source
-
-You need the Xcode Command Line Tools and [Rust](https://rustup.rs).
-
-```
-./build.sh        # creates build/Imagecom.app
-./build.sh test   # runs the tests
-```
-
-The first build creates a self-signed certificate in `.signing`. A copy you build yourself is signed with your own certificate, so it won't accept updates from this repository.
-
 ## License
 
-Imagecom is free software under the [GNU General Public License v3.0](LICENSE). It includes [libimagequant](https://github.com/ImageOptim/libimagequant) (GPL), [oxipng](https://github.com/oxipng/oxipng) (MIT), [MozJPEG](https://github.com/mozilla/mozjpeg) (BSD-style) and [libwebp](https://chromium.googlesource.com/webm/libwebp) (BSD). The full list is in [Licenses.txt](app/Licenses.txt).
+Imagecom is free software under the [GNU General Public License v3.0](LICENSE). It includes [libimagequant](https://github.com/ImageOptim/libimagequant) (GPL), [oxipng](https://github.com/oxipng/oxipng) (MIT), [MozJPEG](https://github.com/mozilla/mozjpeg) (BSD-style) and [libwebp](https://chromium.googlesource.com/webm/libwebp) (BSD).

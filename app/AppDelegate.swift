@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if CommandLine.arguments.contains(Updater.backgroundFlag) { return window.orderBack(nil) }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -27,7 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Images dropped on the Dock icon or opened with the app.
     func application(_ application: NSApplication, open urls: [URL]) { controller.add(urls) }
 
-    func applicationWillTerminate(_ notification: Notification) { controller.updater.installIfReady() }
+    func applicationWillTerminate(_ notification: Notification) { controller.updater.finish() }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 

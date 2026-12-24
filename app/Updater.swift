@@ -1,7 +1,8 @@
 import AppKit
 import Security
 
-/// Asks GitHub once a day for a new version, downloads it in the background and installs it when the app quits.
+/// Keeps the app up to date without the user doing anything: asks GitHub once a day, downloads and
+/// verifies in the background, then installs when the app quits or has been left unused for a while.
 @MainActor
 final class Updater {
     struct Release: Decodable {
@@ -16,23 +17,37 @@ final class Updater {
 
     private let network = URLSession(configuration: .ephemeral)
     private var lastCheck = Date.distantPast
-    private(set) var available: Release? { didSet { onChange() } }
+    private var available: Release?
+    /// Version that couldn't be installed automatically, so the window offers a button.
+    private(set) var failed: String? { didSet { onChange() } }
     var onChange: () -> Void = {}
+    var isBusy: () -> Bool = { false }
     /// Verified and waiting to replace the running app.
     private var ready: URL?
     private var download: Task<URL, Error>?
-    private var reopens = false
+
+    private enum Reopen { case no, front, background }
+    private var reopen = Reopen.no
+    /// Tells the new version to start behind other windows.
+    nonisolated static let backgroundFlag = "--background"
+    private static let unusedTime: TimeInterval = 30 * 60
+    private var lastUsed = Date()
 
     nonisolated init() {}
 
-    /// Retries hourly until GitHub answers, then rests for a day. A 24-hour timer would drift, as it stops while the Mac sleeps.
+    /// Retries hourly until it succeeds, then rests for a day. A 24-hour timer would drift, as it stops while the Mac sleeps.
     func start() {
-        let timer = Timer(timeInterval: 3600, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.checkIfDue() }
-        }
-        timer.tolerance = 600
-        RunLoop.main.add(timer, forMode: .common)
+        every(3600) { $0.checkIfDue() }
+        every(60) { $0.installIfUnused() }
         checkIfDue()
+    }
+
+    private func every(_ seconds: TimeInterval, _ action: @escaping @MainActor (Updater) -> Void) {
+        let timer = Timer(timeInterval: seconds, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { if let self { action(self) } }
+        }
+        timer.tolerance = seconds / 6
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     private func checkIfDue() {
@@ -40,13 +55,31 @@ final class Updater {
         Task {
             guard let (data, _) = try? await network.data(from: Self.feed),
                   let release = try? JSONDecoder().decode(Release.self, from: data) else { return }
+            if Self.isNewer(release.tag_name, than: Self.current) {
+                if release.tag_name != available?.tag_name {
+                    ready = nil
+                    download = nil
+                    available = release
+                }
+                do { try await prepare() } catch {
+                    failed = release.tag_name
+                    return
+                }
+            }
             lastCheck = Date()
-            guard Self.isNewer(release.tag_name, than: Self.current), release.tag_name != available?.tag_name else { return }
-            ready = nil
-            download = nil
-            available = release
-            try? await prepare() // on failure the button in the window tries again and shows the error
         }
+    }
+
+    private func installIfUnused() {
+        if NSApp.isActive || isBusy() { lastUsed = Date() }
+        guard ready != nil, Date().timeIntervalSince(lastUsed) > Self.unusedTime else { return }
+        // Replaced before quitting: if that fails, keep running instead of restarting over and over.
+        do { try replaceApp() } catch {
+            failed = available?.tag_name
+            return
+        }
+        reopen = .background
+        NSApp.terminate(nil)
     }
 
     nonisolated static func isNewer(_ a: String, than b: String) -> Bool {
@@ -57,23 +90,30 @@ final class Updater {
         NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist"))?["CFBundleShortVersionString"] as? String ?? ""
     }
 
-    /// Installs now instead of waiting for the user to quit.
+    /// Tries again after a failure and installs right away.
     func relaunch() async throws {
         try await prepare()
-        reopens = true
+        try replaceApp()
+        reopen = .front
         NSApp.terminate(nil)
     }
 
+    private func replaceApp() throws {
+        guard let new = ready else { return }
+        ready = nil
+        download = nil
+        defer { try? FileManager.default.removeItem(at: new.deletingLastPathComponent()) }
+        _ = try FileManager.default.replaceItemAt(Bundle.main.bundleURL, withItemAt: new)
+    }
+
     /// Call when the app is about to exit.
-    func installIfReady() {
-        guard let ready else { return }
+    func finish() {
+        try? replaceApp()
         let app = Bundle.main.bundleURL
-        _ = try? FileManager.default.replaceItemAt(app, withItemAt: ready)
-        try? FileManager.default.removeItem(at: ready.deletingLastPathComponent())
-        guard reopens else { return }
+        guard reopen != .no else { return }
         // Waits for this process to exit, then opens the new version.
-        let script = "while kill -0 $0 2>/dev/null; do sleep 0.1; done; exec open \"$1\""
-        _ = try? Process.run(URL(fileURLWithPath: "/bin/sh"), arguments: ["-c", script, "\(getpid())", app.path])
+        let script = "while kill -0 $0 2>/dev/null; do sleep 0.1; done; exec open \"$@\""
+        _ = try? Process.run(URL(fileURLWithPath: "/bin/sh"), arguments: ["-c", script, "\(getpid())"] + (reopen == .front ? [app.path] : ["-g", app.path, "--args", Self.backgroundFlag]))
     }
 
     /// Downloads and verifies the new version. Joins a download that is already running.
@@ -84,6 +124,7 @@ final class Updater {
         do {
             let new = try await task.value
             if available?.tag_name == release.tag_name { ready = new }
+            failed = nil
         } catch {
             download = nil
             throw error
