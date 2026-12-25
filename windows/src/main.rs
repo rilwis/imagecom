@@ -106,6 +106,7 @@ struct App {
     messages: Receiver<Message>,
     last_used: Cell<Instant>,
     is_updating: Cell<bool>,
+    update_title: RefCell<String>,
 }
 
 thread_local! {
@@ -312,6 +313,7 @@ impl App {
             messages,
             last_used: Cell::new(Instant::now()),
             is_updating: Cell::new(false),
+            update_title: RefCell::default(),
         };
         app.set_fonts();
         Ok(app)
@@ -506,7 +508,7 @@ impl App {
                         item.state = state;
                     }
                 }
-                Message::UpdateChecked => self.layout(),
+                Message::UpdateChecked => {} // refreshed below
                 Message::UpdateReady(result) => self.finish_update(result),
             }
         }
@@ -553,7 +555,6 @@ impl App {
                 let _ = DestroyWindow(self.window);
             }
             (Err(e), _) => {
-                self.layout();
                 self.refresh();
                 if !background {
                     self.update_failed(&e);
@@ -574,7 +575,10 @@ impl App {
         self.is_updating.set(false);
         match result {
             Ok(()) => self.restart(false),
-            Err(e) => self.update_failed(&e),
+            Err(e) => {
+                self.refresh();
+                self.update_failed(&e);
+            }
         }
     }
 
@@ -633,11 +637,20 @@ impl App {
         let show = |control: HWND, visible: bool| {
             let _ = ShowWindow(control, if visible { SW_SHOWNA } else { SW_HIDE });
         };
+        show(self.list, count > 0);
         show(self.hint, count == 0);
         show(self.hint_button, count == 0);
         let failed = updater::failed();
-        show(self.update, failed.is_some());
-        set_text(self.update, &if self.is_updating.get() { "Updating…".into() } else { format!("Update to {}", failed.unwrap_or_default()) });
+        let title = match failed {
+            Some(_) if self.is_updating.get() => "Updating…".into(),
+            Some(version) => format!("Update to {version}"),
+            None => String::new(),
+        };
+        if title != self.update_title.replace(title.clone()) {
+            set_text(self.update, &title);
+            self.layout();
+        }
+        show(self.update, !title.is_empty());
         let _ = EnableWindow(self.update, pending == 0 && !self.is_updating.get());
         let _ = EnableWindow(self.clear, count > pending);
         let _ = EnableWindow(self.again, count > pending);
