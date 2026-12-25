@@ -383,7 +383,7 @@ impl App {
 
         let mut x = margin;
         for (label, buttons) in [(self.mode_label, &self.modes), (self.size_label, &self.sizes)] {
-            place(label, x, px(12), px(200), label_height);
+            place(label, x, px(12), self.text_width(label) + px(4), label_height);
             for b in buttons {
                 let w = self.text_width(*b) + px(20);
                 place(*b, x, controls, w, button_height);

@@ -1,17 +1,17 @@
 <h1><img src="docs/icon.webp" width="40" align="top" alt=""> Imagecom</h1>
 
-A tiny image compressor for macOS. Drop your images in, and it saves the smallest version it can make.
+A tiny image compressor for macOS and Windows. Drop your images in, and it saves the smallest version it can make.
 
 ![Imagecom with five compressed images, showing the original, lossless and lossy size of each](docs/screenshot.webp)
 
 ## Why Imagecom
 
-- **Really light.** The whole app is about 1.3 MB. The interface is Swift and AppKit, and the compression is Rust and C, with no Electron and nothing running in the background.
+- **Really light.** The whole app is about 1.3 MB on macOS and 2 MB on Windows. The interface is native, in Swift on macOS and Rust on Windows, and the compression is Rust and C. There is no Electron and nothing running in the background.
 - **Nothing to set up.** Compression starts as soon as you drop images or folders. Every CPU core is put to work.
 - **The smallest format, picked for you.** Imagecom tries PNG, JPG and WebP and keeps the smallest result. If nothing beats the original, it leaves the image alone.
 - **Lossless, lossy or both.** Compare the two sizes side by side and use the one you like.
-- **Your originals are safe.** Lossy and resized images are always new files. When a lossless version replaces the original, the original goes to the Trash.
-- **Private.** Images never leave your Mac. EXIF and GPS data are removed, while color profiles and orientation are kept.
+- **Your originals are safe.** Lossy and resized images are always new files. When a lossless version replaces the original, the original goes to the Trash or Recycle Bin.
+- **Private.** Images never leave your computer. EXIF and GPS data are removed, while color profiles and orientation are kept.
 
 As an example, this is a 4000 × 4000 JPG of the macOS Sonoma wallpaper, a smooth image that compresses very well:
 
@@ -23,21 +23,35 @@ As an example, this is a 4000 × 4000 JPG of the macOS Sonoma wallpaper, a smoot
 
 ## Install
 
+### macOS
+
 You need macOS 13 or later on a Mac with Apple Silicon.
 
 1. Download [**Imagecom.zip**](https://github.com/rilwis/imagecom/releases/latest/download/Imagecom.zip) and unzip it.
 2. Move **Imagecom** to your **Applications** folder and open it.
 3. Imagecom is not notarized by Apple, so macOS blocks it the first time. Click **Done**, go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to Imagecom. You only do this once.
 
+### Windows
+
+You need 64-bit Windows 10 or 11.
+
+1. Download [**Imagecom.exe**](https://github.com/rilwis/imagecom/releases/latest/download/Imagecom.exe). There is nothing to install.
+2. Move it to a folder of your own, such as **Documents**, so it can update itself, and open it.
+3. The app has no paid certificate, so Windows may show a blue warning the first time. Click **More info**, then **Run anyway**.
+
+HEIC and AVIF need free or low-cost extensions from the Microsoft Store. Imagecom tells you which ones when you drop such an image.
+
+### Updates
+
 Imagecom keeps itself up to date, so there is nothing for you to do. It checks GitHub for a new version when it starts and then once a day, downloads it in the background and checks its signature. The new version is installed when you quit, or after the app has been left unused for 30 minutes. This is the only time Imagecom uses the network.
 
 ## Use
 
 1. Choose **Lossless**, **Lossy** or **Both**, and a size if you want to resize. Imagecom remembers your choices.
-2. Drop images or folders on the window or the Dock icon, or click **Choose Images…**.
-3. Double-click a row to show the result in Finder.
+2. Drop images or folders on the window or the app icon, or click **Choose Images…**.
+3. Double-click a row to show the result in Finder or Explorer.
 
-Changed your mind about a setting? Click **Compress Again** to redo the whole list. The files from the previous run go to the Trash.
+Changed your mind about a setting? Click **Compress Again** to redo the whole list. The files from the previous run go to the Trash or Recycle Bin.
 
 ### What you get
 
@@ -50,6 +64,8 @@ Changed your mind about a setting? Click **Compress Again** to redo the whole li
 New files are saved next to the original and never overwrite an existing file. Imagecom reads PNG, JPG, WebP, HEIC, AVIF, TIFF, BMP and GIF.
 
 ### Shortcuts
+
+On Windows, use <kbd>Ctrl</kbd> instead of <kbd>⌘</kbd>.
 
 | Key | Action |
 |---|---|
