@@ -1,7 +1,10 @@
 //! Reads images. PNG and WebP are decoded by our own libraries, everything else by Windows (WIC).
 
 use core_img::{webp, Format};
-use std::{io::Cursor, ptr::null};
+use std::{
+    io::Cursor,
+    ptr::{null, null_mut},
+};
 use windows::core::{Interface, GUID};
 use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::*;
@@ -240,8 +243,9 @@ fn decode_wic(factory: &IWICImagingFactory, frame: &IWICBitmapFrameDecode, width
 
 fn icc_profile(factory: &IWICImagingFactory, frame: &IWICBitmapFrameDecode) -> windows::core::Result<Option<(IWICColorContext, Vec<u8>)>> {
     unsafe {
+        // Asking for a size needs a null pointer, which the safe wrappers can't pass.
         let mut count = 0;
-        frame.GetColorContexts(&mut [], &mut count)?;
+        (frame.vtable().GetColorContexts)(frame.as_raw(), 0, null_mut(), &mut count).ok()?;
         let mut contexts = (0..count).map(|_| factory.CreateColorContext().map(Some)).collect::<Result<Vec<_>, _>>()?;
         frame.GetColorContexts(&mut contexts, &mut count)?;
         for context in contexts.into_iter().flatten() {
@@ -249,7 +253,7 @@ fn icc_profile(factory: &IWICImagingFactory, frame: &IWICBitmapFrameDecode) -> w
                 continue;
             }
             let mut len = 0;
-            context.GetProfileBytes(&mut [], &mut len)?;
+            (context.vtable().GetProfileBytes)(context.as_raw(), 0, null_mut(), &mut len).ok()?;
             let mut bytes = vec![0; len as usize];
             context.GetProfileBytes(&mut bytes, &mut len)?;
             return Ok(Some((context, bytes)));

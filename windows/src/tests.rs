@@ -191,6 +191,7 @@ fn cmyk_jpg_becomes_srgb() {
     assert!(p.icc.is_empty());
     let at = |x: u32, y: u32| p.data[((y * p.width + x) * 4) as usize..][..3].to_vec();
     let (red, green, blue) = (at(80, 80), at(240, 40), at(240, 120));
+    println!("cmyk: {red:?} {green:?} {blue:?}");
     assert!(red[0] > 150 && red[0] > red[1] + 80, "{red:?}");
     assert!(green[1] > green[0] + 40 && green[1] > green[2], "{green:?}");
     assert!(blue[2] > blue[0] + 20 && blue[2] > blue[1], "{blue:?}");

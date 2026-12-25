@@ -19,7 +19,9 @@ jobs:
           "C:\Program Files\NASM" >> $env:GITHUB_PATH
       - run: cargo test --release --locked -- --nocapture --test-threads 4
       - run: cargo build --release --locked
+        if: ${{ !cancelled() }}
       - run: ./test-app.ps1
+        if: ${{ !cancelled() }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
