@@ -5,7 +5,7 @@ set -euo pipefail
 cd "${0:A:h}"
 export MACOSX_DEPLOYMENT_TARGET=13.0
 mkdir -p build
-cargo build --release --quiet --manifest-path core/Cargo.toml
+cargo rustc --release --quiet --manifest-path core/Cargo.toml --lib --crate-type staticlib
 
 flags=(-target arm64-apple-macosx13.0 -swift-version 5 -import-objc-header core/core.h core/target/release/libcore_img.a)
 # A leftover file from an old Command Line Tools install breaks `import Foundation`.

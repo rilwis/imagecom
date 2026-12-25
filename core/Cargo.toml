@@ -3,9 +3,6 @@ name = "core_img"
 version = "1.0.0"
 edition = "2021"
 
-[lib]
-crate-type = ["staticlib"]
-
 [dependencies]
 imagequant = "4.4.1"
 libc = "0.2.192"

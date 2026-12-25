@@ -5,9 +5,10 @@ const ALPHA: u8 = 0x10;
 const EXIF: u8 = 0x08;
 const XMP: u8 = 0x04;
 
-type Chunk<'a> = ([u8; 4], &'a [u8]);
+pub type Chunk<'a> = ([u8; 4], &'a [u8]);
 
-fn chunks(d: &[u8]) -> Option<Vec<Chunk<'_>>> {
+/// None unless the file is a WebP.
+pub fn chunks(d: &[u8]) -> Option<Vec<Chunk<'_>>> {
     if d.len() < 12 || &d[..4] != b"RIFF" || &d[8..12] != b"WEBP" {
         return None;
     }
@@ -82,7 +83,7 @@ pub fn optimize(d: &[u8], exif: Option<Vec<u8>>) -> Option<Vec<u8>> {
     Some(if again.len() < stripped.len() { again } else { stripped })
 }
 
-fn size(d: &[u8]) -> Option<(u32, u32, bool)> {
+pub fn size(d: &[u8]) -> Option<(u32, u32, bool)> {
     unsafe {
         let mut f: WebPBitstreamFeatures = std::mem::zeroed();
         (WebPGetFeatures(d.as_ptr(), d.len(), &mut f) == VP8StatusCode::VP8_STATUS_OK)

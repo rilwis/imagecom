@@ -1,7 +1,7 @@
 use mozjpeg_sys as _; // only links libjpeg, used from jpeg.c
 
 mod png;
-mod webp;
+pub mod webp;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::slice::from_raw_parts;
@@ -46,6 +46,40 @@ fn jpeg(f: impl FnOnce(*mut *mut u8, *mut libc::c_ulong) -> i32) -> Option<Vec<u
     v
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Format {
+    Png,
+    Jpg,
+    Webp,
+}
+
+/// Shrinks a file without changing its pixels. Keeps the color profile and orientation, drops other metadata.
+pub fn optimize(format: Format, file: &[u8], orientation: u8) -> Option<Vec<u8>> {
+    let exif = orientation_exif(orientation);
+    match format {
+        Format::Png => png::optimize(file, exif),
+        Format::Webp => webp::optimize(file, exif),
+        Format::Jpg => {
+            let exif = exif.map(|t| [b"Exif\0\0".as_slice(), &t].concat()).unwrap_or_default();
+            jpeg(|out, n| unsafe { icj_optimize(file.as_ptr(), file.len(), exif.as_ptr(), exif.len() as u32, out, n) })
+        }
+    }
+}
+
+/// Encodes straight-alpha RGBA8 pixels. quality < 0 = lossless (PNG and WebP only).
+pub fn encode(format: Format, rgba: &[u8], w: u32, h: u32, quality: i32, icc: &[u8]) -> Option<Vec<u8>> {
+    if rgba.len() != w as usize * h as usize * 4 {
+        return None;
+    }
+    match format {
+        Format::Png => png::encode(rgba, w, h, quality, icc),
+        Format::Webp => webp::rebuild(&webp::encode(rgba, w, h, quality)?, Some(icc), None),
+        Format::Jpg => jpeg(|out, n| unsafe { icj_encode(rgba.as_ptr(), w, h, quality, icc.as_ptr(), icc.len(), out, n) }),
+    }
+}
+
+// C interface for the Mac app.
+
 #[no_mangle]
 pub unsafe extern "C" fn ic_free(b: Buf) {
     if !b.ptr.is_null() {
@@ -55,38 +89,32 @@ pub unsafe extern "C" fn ic_free(b: Buf) {
 
 #[no_mangle]
 pub unsafe extern "C" fn ic_optimize_png(p: *const u8, len: usize, o: u8) -> Buf {
-    run(|| png::optimize(bytes(p, len), orientation_exif(o)))
+    run(|| optimize(Format::Png, bytes(p, len), o))
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn ic_optimize_webp(p: *const u8, len: usize, o: u8) -> Buf {
-    run(|| webp::optimize(bytes(p, len), orientation_exif(o)))
+    run(|| optimize(Format::Webp, bytes(p, len), o))
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn ic_optimize_jpg(p: *const u8, len: usize, o: u8) -> Buf {
-    run(|| {
-        let exif = orientation_exif(o).map(|t| [b"Exif\0\0".as_slice(), &t].concat()).unwrap_or_default();
-        jpeg(|out, n| icj_optimize(p, len, exif.as_ptr(), exif.len() as u32, out, n))
-    })
+    run(|| optimize(Format::Jpg, bytes(p, len), o))
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn ic_encode_jpg(p: *const u8, w: u32, h: u32, q: i32, icc: *const u8, icc_len: usize) -> Buf {
-    run(|| jpeg(|out, n| icj_encode(p, w, h, q, icc, icc_len, out, n)))
+    run(|| encode(Format::Jpg, bytes(p, w as usize * h as usize * 4), w, h, q, bytes(icc, icc_len)))
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn ic_encode_png(p: *const u8, w: u32, h: u32, q: i32, icc: *const u8, icc_len: usize) -> Buf {
-    run(|| png::encode(bytes(p, w as usize * h as usize * 4), w, h, q, bytes(icc, icc_len)))
+    run(|| encode(Format::Png, bytes(p, w as usize * h as usize * 4), w, h, q, bytes(icc, icc_len)))
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn ic_encode_webp(p: *const u8, w: u32, h: u32, q: i32, icc: *const u8, icc_len: usize) -> Buf {
-    run(|| {
-        let image = webp::encode(bytes(p, w as usize * h as usize * 4), w, h, q)?;
-        webp::rebuild(&image, Some(bytes(icc, icc_len)), None)
-    })
+    run(|| encode(Format::Webp, bytes(p, w as usize * h as usize * 4), w, h, q, bytes(icc, icc_len)))
 }
 
 #[no_mangle]

@@ -1,0 +1,29 @@
+name: Windows
+on:
+  push:
+    paths: [windows/**, core/**, app/Info.plist, app/Licenses.txt, .github/workflows/windows.yml]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v5
+      # Without NASM, MozJPEG builds without SIMD and is much slower.
+      - run: |
+          choco install nasm -y --no-progress
+          "C:\Program Files\NASM" >> $env:GITHUB_PATH
+      - run: cargo test --release --locked -- --nocapture --test-threads 4
+      - run: cargo build --release --locked
+      - run: ./test-app.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Imagecom
+          path: |
+            windows/target/release/imagecom.exe
+            windows/target/shots/
