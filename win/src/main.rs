@@ -653,7 +653,7 @@ impl App {
         );
         if MessageBoxW(Some(self.window), &HSTRING::from(text), w!("About Imagecom"), MB_YESNO | MB_DEFBUTTON2) == IDYES {
             let file = std::env::temp_dir().join("Imagecom licenses.txt");
-            if std::fs::write(&file, include_str!("../../app/Licenses.txt").replace('\n', "\r\n")).is_ok() {
+            if std::fs::write(&file, include_str!("../../shared/Licenses.txt").replace('\n', "\r\n")).is_ok() {
                 shell::open(&file.to_string_lossy());
             }
         }

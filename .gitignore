@@ -1,5 +1,5 @@
 build/
-core/target/
-windows/target/
+shared/target/
+win/target/
 .signing/
 .DS_Store

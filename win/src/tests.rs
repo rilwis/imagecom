@@ -147,14 +147,14 @@ fn png_with_transparency() {
 #[test]
 fn png_with_a_transparent_color() {
     let d = Folder::new("key");
-    let px = read(&d.file("a.png", include_bytes!("../fixtures/color-key.png")));
+    let px = read(&d.file("a.png", include_bytes!("../tests/fixtures/color-key.png")));
     assert_eq!((px.data[3], &px.data[8 * 4..9 * 4]), (0, &[0x10, 0x80, 0x20, 255][..]));
 }
 
 #[test]
 fn jpg_turned_with_profile_and_gps() {
     let d = Folder::new("jpg");
-    let original = include_bytes!("../fixtures/turned-p3.jpg");
+    let original = include_bytes!("../tests/fixtures/turned-p3.jpg");
     let f = d.file("b.jpg", original);
     let created = fs::metadata(&f).unwrap().created().unwrap();
     let before = read(&f);
@@ -187,7 +187,7 @@ fn jpg_turned_with_profile_and_gps() {
 #[test]
 fn cmyk_jpg_becomes_srgb() {
     let d = Folder::new("cmyk");
-    let p = read(&d.file("c.jpg", include_bytes!("../fixtures/cmyk.jpg")));
+    let p = read(&d.file("c.jpg", include_bytes!("../tests/fixtures/cmyk.jpg")));
     assert!(p.icc.is_empty());
     let at = |x: u32, y: u32| p.data[((y * p.width + x) * 4) as usize..][..3].to_vec();
     let (red, green, blue) = (at(80, 80), at(240, 40), at(240, 120));
@@ -249,7 +249,7 @@ fn tiff_and_bmp_make_new_files() {
 #[test]
 fn heic_works_or_says_what_to_install() {
     let d = Folder::new("heic");
-    let original = include_bytes!("../fixtures/turned.heic");
+    let original = include_bytes!("../tests/fixtures/turned.heic");
     let f = d.file("h.heic", original);
     match run(&f, Settings { mode: Mode::Lossy, ..BOTH }) {
         Ok(r) => {
@@ -282,7 +282,7 @@ fn recycle_bin() {
     assert!(!f.exists());
 
     // Network paths have no Recycle Bin: the original must survive.
-    let original = include_bytes!("../fixtures/turned-p3.jpg");
+    let original = include_bytes!("../tests/fixtures/turned-p3.jpg");
     let f = d.file("n.jpg", original);
     let network = PathBuf::from(format!(r"\\localhost\{}", f.to_string_lossy().replacen(':', "$", 1)));
     assert!(network.exists(), "{}", network.display());
@@ -307,7 +307,7 @@ fn update_rules() {
     assert!(updater::is_newer("1.0.10", "1.0.9") && updater::is_newer("1.1", "1.0.9"));
     assert!(!updater::is_newer("1.0.1", "1.0.1") && !updater::is_newer("1.0", "1.0.0") && !updater::is_newer("1.0.1", "1.1.0"));
     // Made with the real key: ./sign.sh 1.2.3 on a file holding "hello".
-    let (key, signature) = (include_bytes!("../update-key.bin"), include_bytes!("../fixtures/hello.sig"));
+    let (key, signature) = (include_bytes!("../update-key.bin"), include_bytes!("../tests/fixtures/hello.sig"));
     assert!(updater::verify(key, b"1.2.3hello", signature));
     assert!(!updater::verify(key, b"1.2.4hello", signature) && !updater::verify(key, b"1.2.3hello", &[0; 64]));
 }

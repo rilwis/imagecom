@@ -1,13 +1,13 @@
 #!/bin/zsh
-# ./build.sh        builds build/Imagecom.app
-# ./build.sh test   runs the tests
+# ./mac/build.sh        builds build/Imagecom.app
+# ./mac/build.sh test   runs the tests
 set -euo pipefail
-cd "${0:A:h}"
+cd "${0:A:h}/.."
 export MACOSX_DEPLOYMENT_TARGET=13.0
 mkdir -p build
-cargo rustc --release --quiet --manifest-path core/Cargo.toml --lib --crate-type staticlib
+cargo rustc --release --quiet --manifest-path shared/Cargo.toml --lib --crate-type staticlib
 
-flags=(-target arm64-apple-macosx13.0 -swift-version 5 -import-objc-header core/core.h core/target/release/libcore_img.a)
+flags=(-target arm64-apple-macosx13.0 -swift-version 5 -import-objc-header shared/core.h shared/target/release/libcore_img.a)
 # A leftover file from an old Command Line Tools install breaks `import Foundation`.
 # Hide it from the compiler instead of touching the system.
 dir=/Library/Developer/CommandLineTools/usr/include/swift
@@ -18,23 +18,23 @@ if [[ -f $dir/module.modulemap && -f $dir/bridging.modulemap ]]; then
 fi
 
 if [[ ${1:-} == test ]]; then
-  swiftc $flags -O app/{Pixels,Compressor,Updater}.swift tests/main.swift -o build/tests
+  swiftc $flags -O mac/Sources/{Pixels,Compressor,Updater}.swift mac/Tests/main.swift -o build/tests
   exec build/tests
 fi
 
-if [[ ! -f app/AppIcon.icns ]]; then
-  swiftc $flags -parse-as-library app/{Pixels,Compressor}.swift icon.swift -o build/icon
-  build/icon app/AppIcon.icns
+if [[ ! -f mac/AppIcon.icns ]]; then
+  swiftc $flags -parse-as-library mac/Sources/{Pixels,Compressor}.swift mac/icon.swift -o build/icon
+  build/icon mac/AppIcon.icns
 fi
 
 out=build/Imagecom.app/Contents
 rm -rf build/Imagecom.app
 mkdir -p $out/{MacOS,Resources}
-swiftc $flags -Osize -wmo -Xlinker -dead_strip app/*.swift -o $out/MacOS/Imagecom
+swiftc $flags -Osize -wmo -Xlinker -dead_strip mac/Sources/*.swift -o $out/MacOS/Imagecom
 strip -x $out/MacOS/Imagecom
-cp app/Info.plist $out/
-cp app/AppIcon.icns $out/Resources/
-cp app/Licenses.txt $out/Resources/
+cp mac/Info.plist $out/
+cp mac/AppIcon.icns $out/Resources/
+cp shared/Licenses.txt $out/Resources/
 
 # A fixed self-signed certificate: updates are accepted only when signed with the same one,
 # and macOS keeps folder permissions between versions. Back up .signing; it is never committed.

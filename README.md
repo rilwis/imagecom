@@ -4,6 +4,8 @@ A tiny image compressor for macOS and Windows. Drop your images in, and it saves
 
 ![Imagecom with five compressed images, showing the original, lossless and lossy size of each](docs/screenshot.webp)
 
+**Download:** [macOS](https://github.com/rilwis/imagecom/releases/latest/download/Imagecom.zip) · [Windows](https://github.com/rilwis/imagecom/releases/latest/download/Imagecom.exe)
+
 ## Why Imagecom
 
 - **Really light.** The whole app is about 1.3 MB on macOS and 2 MB on Windows. The interface is native, in Swift on macOS and Rust on Windows, and the compression is Rust and C. There is no Electron and nothing running in the background.

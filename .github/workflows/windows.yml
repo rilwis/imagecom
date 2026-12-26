@@ -1,7 +1,7 @@
 name: Windows
 on:
   push:
-    paths: [windows/**, core/**, app/Info.plist, app/Licenses.txt, .github/workflows/windows.yml]
+    paths: [win/**, shared/**, mac/Info.plist, .github/workflows/windows.yml]
 permissions:
   contents: read
 jobs:
@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 40
     defaults:
       run:
-        working-directory: windows
+        working-directory: win
     steps:
       - uses: actions/checkout@v5
       # Without NASM, MozJPEG builds without SIMD and is much slower.
@@ -26,12 +26,12 @@ jobs:
         if: matrix.part == 'test'
       - run: cargo build --release --locked
         if: matrix.part == 'app'
-      - run: ./test-app.ps1
+      - run: ./tests/smoke.ps1
         if: matrix.part == 'app'
       - uses: actions/upload-artifact@v4
         if: always() && matrix.part == 'app'
         with:
           name: Imagecom
           path: |
-            windows/target/release/imagecom.exe
-            windows/target/shots/
+            win/target/release/imagecom.exe
+            win/target/shots/

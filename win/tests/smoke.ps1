@@ -46,7 +46,7 @@ $p.CloseMainWindow() | Out-Null
 if (-not $p.WaitForExit(5000)) { throw 'The app did not close' }
 
 $images = New-Item -ItemType Directory -Force "$work/images"
-Copy-Item fixtures/*.jpg, fixtures/*.png, fixtures/*.heic $images
+Copy-Item tests/fixtures/*.jpg, tests/fixtures/*.png, tests/fixtures/*.heic $images
 $b = New-Object Drawing.Bitmap 2400, 1600
 $g = [Drawing.Graphics]::FromImage($b)
 $brush = New-Object Drawing.Drawing2D.LinearGradientBrush ([Drawing.Rectangle]::new(0, 0, 2400, 1600)), ([Drawing.Color]::Tomato), ([Drawing.Color]::SteelBlue), 45

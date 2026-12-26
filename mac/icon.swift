@@ -1,4 +1,4 @@
-// Draws app/AppIcon.icns: flat shapes, palette PNGs from the app's own encoder.
+// Draws mac/AppIcon.icns: flat shapes, palette PNGs from the app's own encoder.
 // build.sh runs it when the icon is missing.
 import AppKit
 
