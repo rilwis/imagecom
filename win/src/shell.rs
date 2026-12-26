@@ -95,8 +95,12 @@ unsafe fn text(p: PWSTR) -> String {
 const KEY: PCWSTR = w!("Software\\Imagecom");
 
 pub fn load(name: PCWSTR) -> Option<u32> {
+    load_from(KEY, name)
+}
+
+pub fn load_from(key: PCWSTR, name: PCWSTR) -> Option<u32> {
     let (mut value, mut len) = (0u32, 4u32);
-    unsafe { RegGetValueW(HKEY_CURRENT_USER, KEY, name, RRF_RT_REG_DWORD, None, Some(&mut value as *mut u32 as _), Some(&mut len)) }.is_ok().then_some(value)
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, key, name, RRF_RT_REG_DWORD, None, Some(&mut value as *mut u32 as _), Some(&mut len)) }.is_ok().then_some(value)
 }
 
 pub fn save(name: PCWSTR, value: u32) {

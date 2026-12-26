@@ -22,8 +22,12 @@ final class MainController: NSViewController {
 
     private static let sizes: [Int?] = [nil] + Settings.sizes
 
-    /// The green of the icon: the system's is hard to read on white.
-    private static let savings = NSColor(srgbRed: 0.07, green: 0.50, blue: 0.48, alpha: 1)
+    /// The green of the icon, lighter on dark: the system's is hard to read on white.
+    private static let savings = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.30, green: 0.79, blue: 0.75, alpha: 1)
+            : NSColor(srgbRed: 0.07, green: 0.50, blue: 0.48, alpha: 1)
+    }
 
     private let queue = CompressionQueue()
     private var items: [Item] = []
