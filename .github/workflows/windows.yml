@@ -6,6 +6,11 @@ permissions:
   contents: read
 jobs:
   build:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [test, app]
+    name: ${{ matrix.part }}
     runs-on: windows-latest
     timeout-minutes: 40
     defaults:
@@ -18,12 +23,13 @@ jobs:
           choco install nasm -y --no-progress
           "C:\Program Files\NASM" >> $env:GITHUB_PATH
       - run: cargo test --release --locked -- --nocapture --test-threads 4
+        if: matrix.part == 'test'
       - run: cargo build --release --locked
-        if: ${{ !cancelled() }}
+        if: matrix.part == 'app'
       - run: ./test-app.ps1
-        if: ${{ !cancelled() }}
+        if: matrix.part == 'app'
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && matrix.part == 'app'
         with:
           name: Imagecom
           path: |

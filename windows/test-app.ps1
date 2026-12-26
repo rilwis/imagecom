@@ -8,6 +8,8 @@ public static class Native {
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out Rect r);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr w, IntPtr dc, uint flags);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr w, uint message, IntPtr wp, string lp, uint flags, uint wait, out IntPtr result);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);
 }
 '@
 [Native]::SetProcessDPIAware() | Out-Null
@@ -28,10 +30,18 @@ function Shot($process, $name) {
     $b.Save((Join-Path $shots "$name.png"))
 }
 
+function Theme($light) {
+    Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' AppsUseLightTheme $light -Type DWord
+    $result = [IntPtr]::Zero
+    [Native]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [IntPtr]::Zero, 'ImmersiveColorSet', 2, 2000, [ref]$result) | Out-Null
+    Start-Sleep 1
+}
+
 # The app itself
 $p = Start-Process $release -PassThru
 Start-Sleep 3
 Shot $p 'empty'
+Theme 0; Shot $p 'empty-dark'; Theme 1
 $p.CloseMainWindow() | Out-Null
 if (-not $p.WaitForExit(5000)) { throw 'The app did not close' }
 
@@ -45,6 +55,12 @@ $b.Save("$images/sunset.png"); $b.Save("$images/scan.tiff", [Drawing.Imaging.Ima
 $p = Start-Process $release -ArgumentList "`"$images`"" -PassThru
 Start-Sleep 25
 Shot $p 'list'
+# Switches while running, then uses the keyboard: to the list, to a row, and back to a setting.
+Theme 0; Shot $p 'list-dark'; Theme 1
+[Native]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+[Windows.Forms.SendKeys]::SendWait('{TAB}{TAB}{TAB}{TAB}{DOWN}{DOWN}'); Start-Sleep 1
+[Windows.Forms.SendKeys]::SendWait('+{TAB}+{TAB}{RIGHT}'); Start-Sleep 1
+Shot $p 'keyboard'
 "Memory: $([math]::Round($p.PrivateMemorySize64 / 1MB, 1)) MB"
 Get-ChildItem $images | Format-Table Name, Length
 if (-not (Test-Path "$images/sunset-min*")) { throw 'No output' }

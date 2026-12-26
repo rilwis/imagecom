@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod compress;
+mod draw;
 mod image;
 mod queue;
 mod shell;
@@ -9,6 +10,7 @@ mod tests;
 mod updater;
 
 use compress::{Mode, Report, Settings, SIZES};
+use draw::Palette;
 use queue::{Event, Job, Queue};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
@@ -26,12 +28,14 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 const MODES: [(&str, Mode); 3] = [("Lossless", Mode::Lossless), ("Lossy", Mode::Lossy), ("Both", Mode::Both)];
-const COLUMNS: [(PCWSTR, i32); 5] = [(w!("Image"), 190), (w!("Original"), 80), (w!("Lossless"), 130), (w!("Lossy"), 130), (w!("Status"), 0)];
+const COLUMNS: [(PCWSTR, i32); 5] = [(w!("Image"), 200), (w!("Original"), 90), (w!("Lossless"), 135), (w!("Lossy"), 135), (w!("Status"), 0)];
 
-const GRAY: COLORREF = COLORREF(0x6B6B6B);
-const LIGHT_GRAY: COLORREF = COLORREF(0xA0A0A0);
-const GREEN: COLORREF = COLORREF(0x107C10);
-const RED: COLORREF = COLORREF(0x1C2BC4);
+// Sizes at 100% scaling.
+const MARGIN: i32 = 16;
+const TOOLBAR: i32 = 82;
+const FOOTER: i32 = 56;
+const BUTTON: i32 = 32;
+const CELL: i32 = 6; // where list views start their text, their tooltips expect it there
 
 // Control ids. The mode and size buttons take the ids after their base.
 const MODE: i32 = 100;
@@ -97,7 +101,9 @@ struct App {
     clear: HWND,
     again: HWND,
     choose: HWND,
+    colors: Cell<Palette>,
     font: Cell<HFONT>,
+    small_font: Cell<HFONT>,
     hint_font: Cell<HFONT>,
     queue: Queue,
     items: RefCell<Vec<Item>>,
@@ -107,6 +113,8 @@ struct App {
     last_used: Cell<Instant>,
     is_updating: Cell<bool>,
     update_title: RefCell<String>,
+    /// The list no longer matches the chosen settings.
+    is_outdated: Cell<bool>,
 }
 
 thread_local! {
@@ -123,6 +131,7 @@ fn main() -> Result<()> {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
         let controls = INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES | ICC_BAR_CLASSES | ICC_STANDARD_CLASSES };
         let _ = InitCommonControlsEx(&controls);
+        draw::start();
         let instance: HINSTANCE = GetModuleHandleW(None)?.into();
         let class = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
@@ -130,7 +139,6 @@ fn main() -> Result<()> {
             hInstance: instance,
             hIcon: LoadIconW(Some(instance), PCWSTR(1 as _))?,
             hCursor: LoadCursorW(None, IDC_ARROW)?,
-            hbrBackground: GetSysColorBrush(COLOR_WINDOW),
             lpszClassName: w!("Imagecom"),
             ..Default::default()
         };
@@ -173,7 +181,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, wparam: WPARAM
         WM_SIZE => app.layout(),
         WM_GETMINMAXINFO => {
             let info = &mut *(lparam.0 as *mut MINMAXINFO);
-            info.ptMinTrackSize = POINT { x: app.px(740), y: app.px(320) };
+            info.ptMinTrackSize = POINT { x: app.px(840), y: app.px(400) };
         }
         WM_DPICHANGED => {
             let r = &*(lparam.0 as *const RECT);
@@ -181,13 +189,18 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, wparam: WPARAM
             let _ = SetWindowPos(window, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
             app.layout();
         }
-        WM_CTLCOLORSTATIC => {
-            let (dc, control) = (HDC(wparam.0 as _), HWND(lparam.0 as _));
-            let disabled = control == app.quality_label && app.settings().mode == Mode::Lossless;
-            SetTextColor(dc, if disabled { LIGHT_GRAY } else { GRAY });
-            SetBkMode(dc, TRANSPARENT);
-            return LRESULT(GetSysColorBrush(COLOR_WINDOW).0 as isize);
+        WM_ERASEBKGND => {
+            app.paint_background(HDC(wparam.0 as _));
+            return LRESULT(1);
         }
+        WM_CTLCOLORSTATIC => {
+            let (dc, control, c) = (HDC(wparam.0 as _), HWND(lparam.0 as _), app.colors.get());
+            let disabled = control == app.quality_label && app.settings().mode == Mode::Lossless;
+            SetTextColor(dc, if disabled { c.faint } else if control == app.hint { c.text } else { c.gray });
+            SetBkMode(dc, TRANSPARENT);
+            return LRESULT(draw::brush(dc, if control == app.hint { c.list } else { c.panel }).0 as isize);
+        }
+        WM_SETTINGCHANGE | WM_SYSCOLORCHANGE => app.set_colors(),
         WM_COMMAND => app.command((wparam.0 & 0xFFFF) as i32),
         WM_HSCROLL => app.settings_changed(),
         WM_NOTIFY => return app.notify(lparam).unwrap_or_else(default),
@@ -205,6 +218,16 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, wparam: WPARAM
         _ => return default(),
     }
     LRESULT(0)
+}
+
+/// The header of the list reports to the list, not to the window.
+unsafe extern "system" fn list_proc(list: HWND, message: u32, wparam: WPARAM, lparam: LPARAM, _: usize, _: usize) -> LRESULT {
+    if let (WM_NOTIFY, Some(app)) = (message, APP.get()) {
+        if (*(lparam.0 as *const NMHDR)).code == NM_CUSTOMDRAW {
+            return app.draw_header(&*(lparam.0 as *const NMCUSTOMDRAW));
+        }
+    }
+    DefSubclassProc(list, message, wparam, lparam)
 }
 
 unsafe fn dropped(drop: HDROP) -> Vec<PathBuf> {
@@ -243,6 +266,12 @@ unsafe fn set_text(control: HWND, text: &str) {
     let _ = SetWindowTextW(control, &HSTRING::from(text));
 }
 
+unsafe fn text_of(control: HWND) -> String {
+    let mut text = [0u16; 64];
+    let len = GetWindowTextW(control, &mut text) as usize;
+    String::from_utf16_lossy(&text[..len])
+}
+
 unsafe fn send(control: HWND, message: u32, w: usize, l: isize) -> isize {
     SendMessageW(control, message, Some(WPARAM(w)), Some(LPARAM(l))).0
 }
@@ -276,7 +305,7 @@ impl App {
         let hint_button = button("Choose Images…", CHOOSE)?;
         let list = make(WC_LISTVIEWW, "Images", WS_TABSTOP.0 | WS_GROUP.0 | LVS_REPORT | LVS_OWNERDATA | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER, LIST)?;
         send(list, LVM_SETEXTENDEDLISTVIEWSTYLE, 0, (LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_LABELTIP) as isize);
-        let _ = SetWindowTheme(list, w!("Explorer"), None);
+        let _ = SetWindowSubclass(list, Some(list_proc), 0, 0);
         for (i, (title, _)) in COLUMNS.iter().enumerate() {
             let column = LVCOLUMNW { mask: LVCF_TEXT | LVCF_WIDTH, cx: 100, pszText: PWSTR(title.0 as _), ..Default::default() };
             send(list, LVM_INSERTCOLUMNW, i, &column as *const _ as isize);
@@ -301,7 +330,9 @@ impl App {
         let (sender, messages) = channel();
         let app = App {
             window, modes, sizes, slider, mode_label, size_label, quality_label, list, hint, hint_button, summary, update, clear, again, choose,
+            colors: Cell::default(),
             font: Cell::default(),
+            small_font: Cell::default(),
             hint_font: Cell::default(),
             queue: Queue::new({
                 let post = poster(window, sender.clone());
@@ -314,8 +345,10 @@ impl App {
             last_used: Cell::new(Instant::now()),
             is_updating: Cell::new(false),
             update_title: RefCell::default(),
+            is_outdated: Cell::new(false),
         };
         app.set_fonts();
+        app.set_colors();
         Ok(app)
     }
 
@@ -328,7 +361,7 @@ impl App {
         let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
         let _ = GetMonitorInfoW(MonitorFromWindow(self.window, MONITOR_DEFAULTTONEAREST), &mut info);
         let area = info.rcWork;
-        let (w, h) = (self.px(860).min(area.right - area.left), self.px(540).min(area.bottom - area.top));
+        let (w, h) = (self.px(900).min(area.right - area.left), self.px(580).min(area.bottom - area.top));
         let (x, y) = ((area.left + area.right - w) / 2, (area.top + area.bottom - h) / 2);
         let _ = SetWindowPos(self.window, None, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
     }
@@ -337,19 +370,24 @@ impl App {
         let mut metrics = NONCLIENTMETRICSW { cbSize: size_of::<NONCLIENTMETRICSW>() as u32, ..Default::default() };
         let _ = SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS.0, metrics.cbSize, Some(&mut metrics as *mut _ as _), 0, GetDpiForWindow(self.window));
         let mut font = metrics.lfMessageFont;
+        let small = CreateFontIndirectW(&font);
+        let height = font.lfHeight;
+        font.lfHeight = height * 7 / 6;
         let normal = CreateFontIndirectW(&font);
-        font.lfHeight = font.lfHeight * 3 / 2;
+        font.lfHeight = height * 5 / 3;
         let large = CreateFontIndirectW(&font);
-        let all = [self.mode_label, self.size_label, self.quality_label, self.slider, self.list, self.hint_button, self.summary, self.update, self.clear, self.again, self.choose];
-        for control in all.iter().chain(&self.modes).chain(&self.sizes) {
+        for control in [self.mode_label, self.size_label, self.quality_label, self.summary] {
+            send(control, WM_SETFONT, small.0 as usize, 1);
+        }
+        for control in [self.list, self.hint_button, self.update, self.clear, self.again, self.choose].iter().chain(&self.modes).chain(&self.sizes) {
             send(*control, WM_SETFONT, normal.0 as usize, 1);
         }
         send(self.hint, WM_SETFONT, large.0 as usize, 1);
-        for old in [self.font.replace(normal), self.hint_font.replace(large)] {
+        for old in [self.small_font.replace(small), self.font.replace(normal), self.hint_font.replace(large)] {
             let _ = DeleteObject(old.into());
         }
         // Rows are as tall as the list's image list, so an empty one adds breathing room.
-        if let Some(images) = Some(ImageList_Create(1, self.px(24), ILC_COLOR32, 0, 0)).filter(|i| !i.is_invalid()) {
+        if let Some(images) = Some(ImageList_Create(1, self.px(34), ILC_COLOR32, 0, 0)).filter(|i| !i.is_invalid()) {
             let old = send(self.list, LVM_SETIMAGELIST, LVSIL_SMALL as usize, images.0 as isize);
             if old != 0 {
                 let _ = ImageList_Destroy(Some(HIMAGELIST(old)));
@@ -360,66 +398,83 @@ impl App {
         }
     }
 
+    unsafe fn set_colors(&self) {
+        let colors = Palette::current();
+        self.colors.set(colors);
+        colors.apply_to_title_bar(self.window);
+        for control in [self.list, HWND(send(self.list, LVM_GETTOOLTIPS, 0, 0) as _)] {
+            let _ = SetWindowTheme(control, draw::theme(&colors), None);
+        }
+        send(self.list, LVM_SETBKCOLOR, 0, colors.list.0 as isize);
+        let _ = RedrawWindow(Some(self.window), None, None, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+    }
+
     unsafe fn text_width(&self, control: HWND) -> i32 {
-        let mut text = [0u16; 64];
-        let len = GetWindowTextW(control, &mut text) as usize;
         let dc = GetDC(Some(self.window));
-        let old = SelectObject(dc, self.font.get().into());
-        let mut size = windows::Win32::Foundation::SIZE::default();
-        let _ = GetTextExtentPoint32W(dc, &text[..len], &mut size);
-        SelectObject(dc, old);
+        let width = draw::text_width(dc, self.font.get(), &text_of(control));
         ReleaseDC(Some(self.window), dc);
-        size.cx
+        width
+    }
+
+    unsafe fn client(&self) -> RECT {
+        let mut client = RECT::default();
+        let _ = GetClientRect(self.window, &mut client);
+        client
+    }
+
+    /// Between the toolbar and the footer.
+    unsafe fn list_area(&self) -> RECT {
+        let client = self.client();
+        RECT { top: self.px(TOOLBAR), bottom: (client.bottom - self.px(FOOTER)).max(self.px(TOOLBAR)), ..client }
     }
 
     unsafe fn layout(&self) {
-        let mut client = RECT::default();
-        let _ = GetClientRect(self.window, &mut client);
-        let (width, height) = (client.right, client.bottom);
+        let (area, height) = (self.list_area(), self.client().bottom);
+        let width = area.right;
         let px = |n| self.px(n);
         let place = |control: HWND, x: i32, y: i32, w: i32, h: i32| {
             let _ = SetWindowPos(control, None, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
         };
-        let (margin, label_height, button_height) = (px(14), px(16), px(28));
-        let controls = px(12) + label_height + px(5);
+        let (margin, label_height, button_height) = (px(MARGIN), px(18), px(BUTTON));
+        let (labels, controls) = (px(8), px(8) + label_height + px(6));
 
         let mut x = margin;
         for (label, buttons) in [(self.mode_label, &self.modes), (self.size_label, &self.sizes)] {
-            place(label, x, px(12), self.text_width(label) + px(4), label_height);
+            place(label, x, labels, self.text_width(label), label_height);
             for b in buttons {
-                let w = self.text_width(*b) + px(20);
+                let w = self.text_width(*b) + px(26);
                 place(*b, x, controls, w, button_height);
-                x += w - 1; // neighbors share a border
+                x += w;
             }
             x += px(24);
         }
-        let slider = px(150);
-        place(self.quality_label, width - margin - slider + px(8), px(12), slider - px(8), label_height);
+        let slider = px(160);
+        place(self.quality_label, width - margin - slider, labels, slider, label_height);
         place(self.slider, width - margin - slider, controls, slider, button_height);
 
-        let top = controls + button_height + px(12);
-        let bottom = height - button_height - px(20);
-        place(self.list, 0, top, width, (bottom - top).max(0));
+        // Rows have a rounded background, which starts a bit outside the text.
+        let left = margin - px(CELL);
+        place(self.list, left, area.top + 1, width - left, (area.bottom - area.top - 2).max(0));
         let fixed: i32 = COLUMNS.iter().map(|c| px(c.1)).sum();
-        let rest = width - fixed - GetSystemMetricsForDpi(SM_CXVSCROLL, GetDpiForWindow(self.window));
+        let rest = width - left - fixed - GetSystemMetricsForDpi(SM_CXVSCROLL, GetDpiForWindow(self.window));
         send(self.list, LVM_SETCOLUMNWIDTH, COLUMNS.len() - 1, rest.max(px(120)) as isize);
 
-        let middle = (top + bottom) / 2;
-        place(self.hint, 0, middle - px(30), width, px(28));
-        let w = self.text_width(self.hint_button) + px(32);
-        place(self.hint_button, (width - w) / 2, middle + px(6), w, px(32));
+        let middle = (area.top + area.bottom) / 2;
+        place(self.hint, margin * 2, middle - px(18), width - margin * 4, px(28));
+        let w = self.text_width(self.hint_button) + px(40);
+        place(self.hint_button, (width - w) / 2, middle + px(26), w, px(34));
 
-        let mut right = width - margin;
+        let (mut right, y) = (width - margin, height - (px(FOOTER) + button_height) / 2);
         for b in [self.choose, self.again, self.clear, self.update] {
             if b == self.update && updater::failed().is_none() {
                 continue;
             }
-            let w = self.text_width(b) + px(24);
+            let w = self.text_width(b) + px(28);
             right -= w;
-            place(b, right, bottom + px(10), w, button_height);
+            place(b, right, y, w, button_height);
             right -= px(8);
         }
-        place(self.summary, margin, bottom + px(16), (right - margin).max(0), label_height);
+        place(self.summary, margin, height - (px(FOOTER) + label_height) / 2, (right - margin).max(0), label_height);
         let _ = InvalidateRect(Some(self.window), None, true);
     }
 
@@ -608,7 +663,6 @@ impl App {
         let items = self.items.borrow();
         let (count, pending) = (items.len(), items.iter().filter(|i| i.is_pending()).count());
         let current = self.settings();
-        // Highlighted when the list no longer matches the chosen settings.
         let outdated = items.iter().any(|i| !i.is_pending() && i.settings != current);
         let (mut before, mut after) = (0, 0);
         for item in items.iter() {
@@ -637,7 +691,15 @@ impl App {
         let show = |control: HWND, visible: bool| {
             let _ = ShowWindow(control, if visible { SW_SHOWNA } else { SW_HIDE });
         };
-        show(self.list, count > 0);
+        if IsWindowVisible(self.list).as_bool() != (count > 0) {
+            let _ = InvalidateRect(Some(self.window), None, true);
+        }
+        if count > 0 && GetFocus() == self.hint_button {
+            let _ = SetFocus(Some(self.list));
+        }
+        for control in [self.list, self.clear, self.again, self.choose] {
+            show(control, count > 0);
+        }
         show(self.hint, count == 0);
         show(self.hint_button, count == 0);
         let failed = updater::failed();
@@ -654,7 +716,9 @@ impl App {
         let _ = EnableWindow(self.update, pending == 0 && !self.is_updating.get());
         let _ = EnableWindow(self.clear, count > pending);
         let _ = EnableWindow(self.again, count > pending);
-        send(self.again, BM_SETSTYLE, if outdated { BS_DEFPUSHBUTTON } else { BS_PUSHBUTTON } as usize, 1);
+        if self.is_outdated.replace(outdated) != outdated {
+            let _ = InvalidateRect(Some(self.again), None, false);
+        }
         send(self.list, LVM_SETITEMCOUNT, count, (LVSICF_NOINVALIDATEALL | LVSICF_NOSCROLL) as isize);
         let _ = InvalidateRect(Some(self.list), None, false);
     }
@@ -662,13 +726,20 @@ impl App {
     unsafe fn notify(&self, lparam: LPARAM) -> Option<LRESULT> {
         let header = &*(lparam.0 as *const NMHDR);
         if header.hwndFrom != self.list {
-            return None;
+            let draw = (header.code == NM_CUSTOMDRAW).then(|| &*(lparam.0 as *const NMCUSTOMDRAW))?;
+            if draw.dwDrawStage == CDDS_PREPAINT {
+                match header.hwndFrom == self.slider {
+                    true => self.draw_slider(draw),
+                    false => self.draw_button(draw),
+                }
+            }
+            return Some(LRESULT(CDRF_SKIPDEFAULT as isize));
         }
         match header.code {
             LVN_GETDISPINFOW => {
                 let info = &mut *(lparam.0 as *mut NMLVDISPINFOW);
                 if info.item.mask.contains(LVIF_TEXT) && info.item.cchTextMax > 0 {
-                    let text = self.content(info.item.iItem as usize, info.item.iSubItem as usize).map(|c| c.0).unwrap_or_default();
+                    let text = self.content(info.item.iItem as usize, info.item.iSubItem as usize).iter().map(|c| c.0.as_str()).collect::<Vec<_>>().join(" ");
                     let out = std::slice::from_raw_parts_mut(info.item.pszText.0, info.item.cchTextMax as usize);
                     let mut len = 0;
                     for (to, from) in out.iter_mut().take(info.item.cchTextMax as usize - 1).zip(text.encode_utf16()) {
@@ -680,15 +751,16 @@ impl App {
                 Some(LRESULT(0))
             }
             NM_CUSTOMDRAW => {
-                let draw = &mut *(lparam.0 as *mut NMLVCUSTOMDRAW);
-                let stage = draw.nmcd.dwDrawStage;
-                Some(LRESULT(if stage == CDDS_PREPAINT {
-                    CDRF_NOTIFYITEMDRAW
-                } else if stage == CDDS_ITEMPREPAINT {
-                    CDRF_NOTIFYSUBITEMDRAW
+                let draw = &*(lparam.0 as *const NMCUSTOMDRAW);
+                Some(LRESULT(if draw.dwDrawStage == CDDS_PREPAINT {
+                    CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT
+                } else if draw.dwDrawStage == CDDS_ITEMPREPAINT {
+                    self.draw_row(draw);
+                    CDRF_SKIPDEFAULT
                 } else {
-                    let color = self.content(draw.nmcd.dwItemSpec, draw.iSubItem as usize).and_then(|c| c.1);
-                    draw.clrText = color.unwrap_or(COLORREF(GetSysColor(COLOR_WINDOWTEXT)));
+                    if draw.dwDrawStage == CDDS_POSTPAINT {
+                        self.draw_below_rows(draw.hdc);
+                    }
                     CDRF_DODEFAULT
                 } as isize))
             }
@@ -703,27 +775,196 @@ impl App {
         }
     }
 
-    /// Text and color of a cell. No color = normal text.
-    fn content(&self, row: usize, column: usize) -> Option<(String, Option<COLORREF>)> {
+    /// The parts of a cell with their colors.
+    fn content(&self, row: usize, column: usize) -> Vec<(String, COLORREF)> {
         const STATUS: usize = COLUMNS.len() - 1;
-        let items = self.items.try_borrow().ok()?;
-        let item = items.get(row)?;
-        Some(match (&item.state, column) {
-            (_, 0) => (name(&item.path), None),
-            (State::Waiting, STATUS) => ("Waiting".into(), Some(GRAY)),
-            (State::Running, STATUS) => ("Compressing…".into(), Some(GRAY)),
-            (State::Failed(message), STATUS) => (message.clone(), Some(RED)),
+        let c = self.colors.get();
+        let Ok(items) = self.items.try_borrow() else { return vec![] };
+        let Some(item) = items.get(row) else { return vec![] };
+        vec![match (&item.state, column) {
+            (_, 0) => (name(&item.path), c.text),
+            (State::Waiting, STATUS) => ("Waiting".into(), c.faint),
+            (State::Running, STATUS) => ("Compressing…".into(), c.accent),
+            (State::Failed(message), STATUS) => (message.clone(), c.red),
             (State::Done(r), STATUS) => {
                 let saved = r.outputs().map(|o| if o.replaced_original { "Replaced".into() } else { name(&o.path) });
-                (saved.chain((!r.note.is_empty()).then(|| r.note.clone())).collect::<Vec<_>>().join(" · "), Some(GRAY))
+                (saved.chain((!r.note.is_empty()).then(|| r.note.clone())).collect::<Vec<_>>().join(" · "), c.gray)
             }
-            (State::Done(r), 1) => (size_text(r.original_bytes), None),
+            (State::Done(r), 1) => (size_text(r.original_bytes), c.text),
             (State::Done(r), _) => match if column == 2 { &r.lossless } else { &r.lossy } {
-                Some(o) => (format!("{} ({})", size_text(o.bytes), change(r.original_bytes, o.bytes)), Some(GREEN)),
-                None => ("–".into(), Some(LIGHT_GRAY)),
+                Some(o) => return vec![(size_text(o.bytes), c.text), (change(r.original_bytes, o.bytes), c.accent)],
+                None => ("–".into(), c.faint),
             },
-            _ => return None,
-        })
+            _ => return vec![],
+        }]
+    }
+
+    // Drawing
+
+    unsafe fn paint_background(&self, dc: HDC) {
+        let (c, area) = (self.colors.get(), self.list_area());
+        draw::fill(dc, self.client(), c.panel);
+        draw::fill(dc, area, c.line);
+        draw::fill(dc, RECT { top: area.top + 1, bottom: area.bottom - 1, ..area }, c.list);
+        if !self.items.borrow().is_empty() {
+            return;
+        }
+        draw::outline(dc, draw::inset(area, self.px(MARGIN)), self.px(8), c.border, self.px(1).max(1), true);
+        let size = self.px(48);
+        let (x, y) = ((area.right - size) / 2, (area.top + area.bottom) / 2 - self.px(80));
+        if let Ok(instance) = GetModuleHandleW(None) {
+            if let Ok(icon) = LoadImageW(Some(instance.into()), PCWSTR(1 as _), IMAGE_ICON, size, size, LR_SHARED) {
+                let _ = DrawIconEx(dc, x, y, HICON(icon.0), size, size, 0, None, DI_NORMAL);
+            }
+        }
+    }
+
+    /// Only for the keyboard: Windows hides the focus from people who use the mouse.
+    unsafe fn has_visible_focus(&self, control: HWND) -> bool {
+        GetFocus() == control && send(control, WM_QUERYUISTATE, 0, 0) as u32 & UISF_HIDEFOCUS == 0
+    }
+
+    unsafe fn draw_button(&self, draw: &NMCUSTOMDRAW) {
+        let (c, dc, r, button) = (self.colors.get(), draw.hdc, draw.rc, draw.hdr.hwndFrom);
+        let (hot, pressed, enabled) = (draw.uItemState.contains(CDIS_HOT), draw.uItemState.contains(CDIS_SELECTED), IsWindowEnabled(button).as_bool());
+        let (radius, line) = (self.px(5), self.px(1).max(1));
+        let label;
+        draw::fill(dc, r, if button == self.hint_button { c.list } else { c.panel });
+        if let Some(group) = [&self.modes, &self.sizes].into_iter().find(|g| g.contains(&button)) {
+            // Each button draws its part of the shared background.
+            let (mut first, mut last, mut own) = (RECT::default(), RECT::default(), RECT::default());
+            for (control, rect) in [(group[0], &mut first), (group[group.len() - 1], &mut last), (button, &mut own)] {
+                let _ = GetWindowRect(control, rect);
+            }
+            let whole = RECT { left: first.left - own.left, right: last.right - own.left, ..r };
+            draw::round(dc, whole, radius, c.track);
+            let checked = send(button, BM_GETCHECK, 0, 0) == BST_CHECKED.0 as isize;
+            let pill = draw::inset(r, self.px(2));
+            if checked && c.is_high_contrast {
+                draw::round(dc, pill, radius - line, c.accent);
+            } else if checked {
+                draw::round(dc, pill, radius - line, c.border);
+                draw::round(dc, draw::inset(pill, line), radius - line * 2, c.button);
+            }
+            if c.is_high_contrast {
+                draw::outline(dc, whole, radius, c.border, line, false);
+            }
+            label = match checked {
+                true if c.is_high_contrast => c.on_accent,
+                true => c.text,
+                false if hot => c.text,
+                false => c.gray,
+            };
+        } else {
+            let primary = enabled && (button == self.hint_button || button == self.update || button == self.again && self.is_outdated.get());
+            let (border, back) = match primary {
+                true if hot || pressed => (c.accent_hot, c.accent_hot),
+                true => (c.accent, c.accent),
+                false if !enabled => (c.line, c.panel),
+                false => (c.border, if pressed { c.button_pressed } else if hot { c.button_hot } else { c.button }),
+            };
+            draw::round(dc, r, radius, border);
+            draw::round(dc, draw::inset(r, line), radius - line, back);
+            label = if primary { c.on_accent } else if enabled { c.text } else { c.faint };
+        }
+        draw::text(dc, self.font.get(), &text_of(button), r, label, DT_CENTER);
+        if self.has_visible_focus(button) {
+            draw::outline(dc, r, radius, c.text, line * 2, false);
+        }
+    }
+
+    unsafe fn draw_slider(&self, draw: &NMCUSTOMDRAW) {
+        let (c, dc) = (self.colors.get(), draw.hdc);
+        let mut r = RECT::default();
+        let _ = GetClientRect(self.slider, &mut r);
+        let settings = self.settings();
+        let accent = if settings.mode == Mode::Lossless { c.faint } else { c.accent };
+        draw::fill(dc, r, c.panel);
+        let (radius, half_line) = (self.px(9), self.px(2));
+        let (x, y) = (radius + (r.right - radius * 2) * (settings.quality - 30) / 70, r.bottom / 2);
+        let line = RECT { left: 0, top: y - half_line, right: r.right, bottom: y + half_line };
+        draw::round(dc, line, half_line, if c.is_high_contrast { c.gray } else { c.border });
+        draw::round(dc, RECT { right: x, ..line }, half_line, accent);
+        let circle = |radius: i32, color| draw::round(dc, RECT { left: x - radius, top: y - radius, right: x + radius, bottom: y + radius }, radius, color);
+        circle(radius, c.border);
+        circle(radius - self.px(1).max(1), c.button);
+        circle(self.px(if GetCapture() == self.slider { 4 } else { 5 }), accent);
+        if self.has_visible_focus(self.slider) {
+            draw::outline(dc, r, self.px(5), c.text, self.px(2), false);
+        }
+    }
+
+    unsafe fn draw_header(&self, draw: &NMCUSTOMDRAW) -> LRESULT {
+        let (c, header, dc) = (self.colors.get(), draw.hdr.hwndFrom, draw.hdc);
+        let mut client = RECT::default();
+        let _ = GetClientRect(header, &mut client);
+        let background = |r: RECT| {
+            draw::fill(dc, r, c.list);
+            draw::fill(dc, RECT { left: r.left.max(self.px(CELL)), top: r.bottom - 1, ..r }, c.line);
+        };
+        LRESULT(if draw.dwDrawStage == CDDS_PREPAINT {
+            CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT
+        } else if draw.dwDrawStage == CDDS_ITEMPREPAINT {
+            background(draw.rc);
+            if let Some((title, _)) = COLUMNS.get(draw.dwItemSpec) {
+                let r = RECT { left: draw.rc.left + self.px(CELL), ..draw.rc };
+                draw::text(dc, self.small_font.get(), &title.to_string().unwrap_or_default(), r, c.gray, DT_LEFT);
+            }
+            CDRF_SKIPDEFAULT
+        } else {
+            if draw.dwDrawStage == CDDS_POSTPAINT {
+                let mut last = RECT::default();
+                send(header, HDM_GETITEMRECT, COLUMNS.len() - 1, &mut last as *mut _ as isize);
+                background(RECT { left: last.right, ..client });
+            }
+            CDRF_DODEFAULT
+        } as isize)
+    }
+
+    unsafe fn row_rect(&self, row: usize) -> RECT {
+        let mut r = RECT { left: LVIR_BOUNDS as i32, ..Default::default() };
+        send(self.list, LVM_GETITEMRECT, row, &mut r as *mut _ as isize);
+        r
+    }
+
+    unsafe fn draw_row(&self, draw: &NMCUSTOMDRAW) {
+        let (c, dc, row) = (self.colors.get(), draw.hdc, draw.dwItemSpec);
+        let bounds = self.row_rect(row);
+        let mut client = RECT::default();
+        let _ = GetClientRect(self.list, &mut client);
+        let line = RECT { left: 0, right: client.right, ..bounds };
+        draw::fill(dc, line, c.list);
+        let selected = send(self.list, LVM_GETITEMSTATE, row, LVIS_SELECTED.0 as isize) != 0;
+        let pill = RECT { left: 0, top: line.top + self.px(1), right: line.right - self.px(MARGIN - CELL), bottom: line.bottom - self.px(1) };
+        if selected || draw.uItemState.contains(CDIS_HOT) {
+            draw::round(dc, pill, self.px(5), if selected { c.row_selected } else { c.row_hot });
+            if c.is_high_contrast {
+                draw::outline(dc, pill, self.px(5), if selected { c.accent } else { c.border }, self.px(if selected { 2 } else { 1 }), false);
+            }
+        }
+        let mut left = bounds.left;
+        for column in 0..COLUMNS.len() {
+            let right = left + send(self.list, LVM_GETCOLUMNWIDTH, column, 0) as i32;
+            let mut cell = RECT { left: left + self.px(CELL), right: (right - self.px(CELL)).min(pill.right - self.px(CELL)), ..line };
+            for (text, color) in self.content(row, column) {
+                draw::text(dc, self.font.get(), &text, cell, color, DT_LEFT);
+                cell.left += draw::text_width(dc, self.font.get(), &text) + self.px(6);
+            }
+            left = right;
+        }
+    }
+
+    /// Hides the column lines that the Explorer theme draws there.
+    unsafe fn draw_below_rows(&self, dc: HDC) {
+        let count = send(self.list, LVM_GETITEMCOUNT, 0, 0) as usize;
+        let mut rest = RECT::default();
+        let _ = GetClientRect(self.list, &mut rest);
+        if count > 0 {
+            rest.top = self.row_rect(count - 1).bottom;
+        }
+        if rest.top < rest.bottom {
+            draw::fill(dc, rest, self.colors.get().list);
+        }
     }
 }
 
