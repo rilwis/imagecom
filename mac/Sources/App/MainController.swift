@@ -22,6 +22,9 @@ final class MainController: NSViewController {
 
     private static let sizes: [Int?] = [nil] + Settings.sizes
 
+    /// The green of the icon: the system's is hard to read on white.
+    private static let savings = NSColor(srgbRed: 0.07, green: 0.50, blue: 0.48, alpha: 1)
+
     private let queue = CompressionQueue()
     private var items: [Item] = []
 
@@ -359,7 +362,7 @@ extension MainController: NSTableViewDataSource, NSTableViewDelegate {
                 return ((saved + (r.note.isEmpty ? [] : [r.note])).joined(separator: " · "), .secondaryLabelColor)
             default:
                 guard let out = column == "lossless" ? r.lossless : r.lossy else { return ("–", .tertiaryLabelColor) }
-                return ("\(size(out.bytes)) (\(change(r.originalBytes, out.bytes)))", .systemGreen)
+                return ("\(size(out.bytes)) (\(change(r.originalBytes, out.bytes)))", Self.savings)
             }
         }
     }
