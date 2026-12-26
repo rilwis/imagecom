@@ -1,6 +1,7 @@
 #!/bin/zsh
 # ./build.sh        builds ../dist/Imagecom.app
 # ./build.sh test   runs the tests
+# ./build.sh dmg    builds the app, then .build/Imagecom.dmg to download and .build/Imagecom.zip for updates
 set -euo pipefail
 cd "${0:A:h}"
 export MACOSX_DEPLOYMENT_TARGET=13.0
@@ -60,3 +61,16 @@ trap 'security list-keychains -d user -s $old' EXIT
 security list-keychains -d user -s $old $kc
 codesign --force --sign $hash --keychain $kc $app
 du -sh $app
+
+if [[ ${1:-} == dmg ]]; then
+  # Resources/dmg-window is the .DS_Store with the window size and the place of the two icons.
+  rm -rf .build/dmg .build/Imagecom.{dmg,zip}
+  mkdir .build/dmg
+  ditto $app .build/dmg/Imagecom.app
+  ln -s /Applications .build/dmg/Applications
+  cp Resources/dmg-window .build/dmg/.DS_Store
+  hdiutil create -quiet -volname Imagecom -srcfolder .build/dmg -fs HFS+ -format ULMO .build/Imagecom.dmg
+  # Installed copies update from the zip.
+  ditto -c -k --keepParent $app .build/Imagecom.zip
+  ls -l .build/Imagecom.{dmg,zip}
+fi

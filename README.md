@@ -4,7 +4,7 @@ A tiny image compressor for macOS and Windows. Drop your images in, and it saves
 
 ![Imagecom with five compressed images, showing the original, lossless and lossy size of each](docs/screenshot.webp)
 
-**Download:** [macOS](https://github.com/rilwis/imagecom/releases/latest/download/Imagecom.zip) · [Windows](https://github.com/rilwis/imagecom/releases/latest/download/Imagecom.exe)
+**Download:** [macOS](https://github.com/rilwis/imagecom/releases/latest/download/Imagecom.dmg) · [Windows](https://github.com/rilwis/imagecom/releases/latest/download/Imagecom.exe)
 
 ## Why Imagecom
 
@@ -29,8 +29,8 @@ As an example, this is a 4000 × 4000 JPG of the macOS Sonoma wallpaper, a smoot
 
 You need macOS 13 or later on a Mac with Apple Silicon.
 
-1. Download [**Imagecom.zip**](https://github.com/rilwis/imagecom/releases/latest/download/Imagecom.zip) and unzip it.
-2. Move **Imagecom** to your **Applications** folder and open it.
+1. Download [**Imagecom.dmg**](https://github.com/rilwis/imagecom/releases/latest/download/Imagecom.dmg) and open it.
+2. Drag **Imagecom** onto **Applications**, then open it from there.
 3. Imagecom is not notarized by Apple, so macOS blocks it the first time. Click **Done**, go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to Imagecom. You only do this once.
 
 ### Windows
