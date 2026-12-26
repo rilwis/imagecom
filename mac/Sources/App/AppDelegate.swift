@@ -42,12 +42,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return alert.runModal() == .alertFirstButtonReturn ? .terminateCancel : .terminateNow
     }
 
+    /// Without the build number, which macOS adds in parentheses.
+    @objc private func showAbout() { NSApp.orderFrontStandardAboutPanel(options: [.version: ""]) }
+
     /// macOS always shows a menu with the app's name. The buttons have their own shortcuts.
     private func makeMenu() -> NSMenu {
         let item = NSMenuItem()
         item.submenu = NSMenu()
         for entry in [
-            NSMenuItem(title: "About Imagecom", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: ""),
+            NSMenuItem(title: "About Imagecom", action: #selector(showAbout), keyEquivalent: ""),
             .separator(),
             NSMenuItem(title: "Hide Imagecom", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"),
             NSMenuItem(title: "Quit Imagecom", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"),
