@@ -465,8 +465,10 @@ impl App {
         place(self.hint_button, (width - w) / 2, middle + px(26), w, px(34));
 
         let (mut right, y) = (width - margin, height - (px(FOOTER) + button_height) / 2);
+        let is_empty = self.items.borrow().is_empty();
         for b in [self.choose, self.again, self.clear, self.update] {
-            if b == self.update && updater::failed().is_none() {
+            let hidden = if b == self.update { updater::failed().is_none() } else { is_empty };
+            if hidden {
                 continue;
             }
             let w = self.text_width(b) + px(28);
@@ -692,7 +694,7 @@ impl App {
             let _ = ShowWindow(control, if visible { SW_SHOWNA } else { SW_HIDE });
         };
         if IsWindowVisible(self.list).as_bool() != (count > 0) {
-            let _ = InvalidateRect(Some(self.window), None, true);
+            self.layout();
         }
         if count > 0 && GetFocus() == self.hint_button {
             let _ = SetFocus(Some(self.list));
@@ -944,15 +946,19 @@ impl App {
                 draw::outline(dc, pill, self.px(5), if selected { c.accent } else { c.border }, self.px(if selected { 2 } else { 1 }), false);
             }
         }
-        let mut left = bounds.left;
+        // Nothing was compressed, so the reason gets the space of the sizes too.
+        let is_failed = matches!(self.items.borrow().get(row), Some(Item { state: State::Failed(_), .. }));
+        let (mut left, mut right) = (bounds.left, bounds.left);
         for column in 0..COLUMNS.len() {
-            let right = left + send(self.list, LVM_GETCOLUMNWIDTH, column, 0) as i32;
+            right += send(self.list, LVM_GETCOLUMNWIDTH, column, 0) as i32;
             let mut cell = RECT { left: left + self.px(CELL), right: (right - self.px(CELL)).min(pill.right - self.px(CELL)), ..line };
             for (text, color) in self.content(row, column) {
                 draw::text(dc, self.font.get(), &text, cell, color, DT_LEFT);
                 cell.left += draw::text_width(dc, self.font.get(), &text) + self.px(6);
             }
-            left = right;
+            if !(is_failed && column > 0) {
+                left = right;
+            }
         }
     }
 
