@@ -37,7 +37,7 @@ PRODUCTVERSION {0}
       VALUE "ProductName", "Imagecom"
       VALUE "FileVersion", "{version}"
       VALUE "ProductVersion", "{version}"
-      VALUE "LegalCopyright", "GNU General Public License v3.0"
+      VALUE "LegalCopyright", "Copyright © 2026 Tran Ngoc Tuan Anh <rilwis@gmail.com>"
     }}
   }}
   BLOCK "VarFileInfo" {{ VALUE "Translation", 0x409, 1200 }}

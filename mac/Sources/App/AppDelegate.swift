@@ -42,30 +42,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return alert.runModal() == .alertFirstButtonReturn ? .terminateCancel : .terminateNow
     }
 
+    /// macOS always shows a menu with the app's name. The buttons have their own shortcuts.
     private func makeMenu() -> NSMenu {
-        func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
-            let item = NSMenuItem()
-            item.submenu = NSMenu(title: title)
-            items.forEach(item.submenu!.addItem)
-            return item
-        }
-        let open = NSMenuItem(title: "Choose Images…", action: #selector(MainController.chooseFiles), keyEquivalent: "o")
-        open.target = controller
-        let clear = NSMenuItem(title: "Clear List", action: #selector(MainController.clearList), keyEquivalent: "k")
-        clear.target = controller
-        let again = NSMenuItem(title: "Compress Again", action: #selector(MainController.compressAgain), keyEquivalent: "r")
-        again.target = controller
-        let menu = NSMenu()
-        menu.addItem(submenu("Imagecom", [
+        let item = NSMenuItem()
+        item.submenu = NSMenu()
+        for entry in [
             NSMenuItem(title: "About Imagecom", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: ""),
             .separator(),
             NSMenuItem(title: "Hide Imagecom", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"),
             NSMenuItem(title: "Quit Imagecom", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"),
-        ]))
-        menu.addItem(submenu("File", [
-            open, again, clear, .separator(),
-            NSMenuItem(title: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"),
-        ]))
+        ] { item.submenu!.addItem(entry) }
+        let menu = NSMenu()
+        menu.addItem(item)
         return menu
     }
 }

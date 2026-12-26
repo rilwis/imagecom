@@ -88,6 +88,10 @@ final class MainController: NSViewController {
         againButton.action = #selector(compressAgain)
         againButton.toolTip = "Compress every image in the list with the current settings. Files made by the previous run go to the Trash."
         let choose = NSButton(title: "Choose Images…", target: self, action: #selector(chooseFiles))
+        for (button, key) in [(choose, "o"), (againButton, "r"), (clearButton, "k")] {
+            button.keyEquivalent = key
+            button.keyEquivalentModifierMask = .command
+        }
         summary.textColor = .secondaryLabelColor
         summary.lineBreakMode = .byTruncatingTail
         summary.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)

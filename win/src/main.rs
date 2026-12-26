@@ -10,7 +10,6 @@ mod tests;
 mod updater;
 
 use compress::{Mode, Report, Settings, SIZES};
-use draw::Palette;
 use queue::{Event, Job, Queue};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
@@ -18,6 +17,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::Instant;
 use windows::core::{w, Result, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CAPTION_COLOR};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -101,7 +101,6 @@ struct App {
     clear: HWND,
     again: HWND,
     choose: HWND,
-    colors: Cell<Palette>,
     font: Cell<HFONT>,
     small_font: Cell<HFONT>,
     hint_font: Cell<HFONT>,
@@ -194,13 +193,12 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, wparam: WPARAM
             return LRESULT(1);
         }
         WM_CTLCOLORSTATIC => {
-            let (dc, control, c) = (HDC(wparam.0 as _), HWND(lparam.0 as _), app.colors.get());
+            let (dc, control) = (HDC(wparam.0 as _), HWND(lparam.0 as _));
             let disabled = control == app.quality_label && app.settings().mode == Mode::Lossless;
-            SetTextColor(dc, if disabled { c.faint } else if control == app.hint { c.text } else { c.gray });
+            SetTextColor(dc, if disabled { draw::FAINT } else if control == app.hint { draw::TEXT } else { draw::GRAY });
             SetBkMode(dc, TRANSPARENT);
-            return LRESULT(draw::brush(dc, if control == app.hint { c.list } else { c.panel }).0 as isize);
+            return LRESULT(draw::brush(dc, if control == app.hint { draw::LIST } else { draw::PANEL }).0 as isize);
         }
-        WM_SETTINGCHANGE | WM_SYSCOLORCHANGE => app.set_colors(),
         WM_COMMAND => app.command((wparam.0 & 0xFFFF) as i32),
         WM_HSCROLL => app.settings_changed(),
         WM_NOTIFY => return app.notify(lparam).unwrap_or_else(default),
@@ -291,6 +289,9 @@ impl App {
             }).collect()
         };
 
+        // Windows 11 gives the title bar the color of the panel under it, Windows 10 ignores this.
+        let _ = DwmSetWindowAttribute(window, DWMWA_CAPTION_COLOR, &draw::PANEL as *const _ as _, 4);
+
         let mode_label = label("Compression")?;
         let modes = segments(MODES.iter().map(|m| m.0.to_string()).collect(), MODE)?;
         let size_label = label("Resize longest side")?;
@@ -305,6 +306,8 @@ impl App {
         let hint_button = button("Choose Images…", CHOOSE)?;
         let list = make(WC_LISTVIEWW, "Images", WS_TABSTOP.0 | WS_GROUP.0 | LVS_REPORT | LVS_OWNERDATA | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER, LIST)?;
         send(list, LVM_SETEXTENDEDLISTVIEWSTYLE, 0, (LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_LABELTIP) as isize);
+        let _ = SetWindowTheme(list, w!("Explorer"), None);
+        send(list, LVM_SETBKCOLOR, 0, draw::LIST.0 as isize);
         let _ = SetWindowSubclass(list, Some(list_proc), 0, 0);
         for (i, (title, _)) in COLUMNS.iter().enumerate() {
             let column = LVCOLUMNW { mask: LVCF_TEXT | LVCF_WIDTH, cx: 100, pszText: PWSTR(title.0 as _), ..Default::default() };
@@ -330,7 +333,6 @@ impl App {
         let (sender, messages) = channel();
         let app = App {
             window, modes, sizes, slider, mode_label, size_label, quality_label, list, hint, hint_button, summary, update, clear, again, choose,
-            colors: Cell::default(),
             font: Cell::default(),
             small_font: Cell::default(),
             hint_font: Cell::default(),
@@ -348,7 +350,6 @@ impl App {
             is_outdated: Cell::new(false),
         };
         app.set_fonts();
-        app.set_colors();
         Ok(app)
     }
 
@@ -396,17 +397,6 @@ impl App {
         for (i, (_, width)) in COLUMNS.iter().enumerate().filter(|c| c.1 .1 > 0) {
             send(self.list, LVM_SETCOLUMNWIDTH, i, self.px(*width) as isize);
         }
-    }
-
-    unsafe fn set_colors(&self) {
-        let colors = Palette::current();
-        self.colors.set(colors);
-        colors.apply_to_title_bar(self.window);
-        for control in [self.list, HWND(send(self.list, LVM_GETTOOLTIPS, 0, 0) as _)] {
-            let _ = SetWindowTheme(control, draw::theme(&colors), None);
-        }
-        send(self.list, LVM_SETBKCOLOR, 0, colors.list.0 as isize);
-        let _ = RedrawWindow(Some(self.window), None, None, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
     }
 
     unsafe fn text_width(&self, control: HWND) -> i32 {
@@ -648,7 +638,7 @@ impl App {
 
     unsafe fn about(&self) {
         let text = format!(
-            "Imagecom {}\n\nFree software under the GNU General Public License v3.0.\nhttps://github.com/rilwis/imagecom\n\nThis software is based in part on the work of the Independent JPEG Group.\n\nShow the licenses of the libraries it includes?",
+            "Imagecom {}\nCopyright © 2026 Tran Ngoc Tuan Anh <rilwis@gmail.com>\n\nFree software under the GNU General Public License v3.0.\nhttps://github.com/rilwis/imagecom\n\nThis software is based in part on the work of the Independent JPEG Group.\n\nShow the licenses of the libraries it includes?",
             updater::VERSION
         );
         if MessageBoxW(Some(self.window), &HSTRING::from(text), w!("About Imagecom"), MB_YESNO | MB_DEFBUTTON2) == IDYES {
@@ -782,22 +772,21 @@ impl App {
     /// The parts of a cell with their colors.
     fn content(&self, row: usize, column: usize) -> Vec<(String, COLORREF)> {
         const STATUS: usize = COLUMNS.len() - 1;
-        let c = self.colors.get();
         let Ok(items) = self.items.try_borrow() else { return vec![] };
         let Some(item) = items.get(row) else { return vec![] };
         vec![match (&item.state, column) {
-            (_, 0) => (name(&item.path), c.text),
-            (State::Waiting, STATUS) => ("Waiting".into(), c.faint),
-            (State::Running, STATUS) => ("Compressing…".into(), c.accent),
-            (State::Failed(message), STATUS) => (message.clone(), c.red),
+            (_, 0) => (name(&item.path), draw::TEXT),
+            (State::Waiting, STATUS) => ("Waiting".into(), draw::FAINT),
+            (State::Running, STATUS) => ("Compressing…".into(), draw::ACCENT),
+            (State::Failed(message), STATUS) => (message.clone(), draw::RED),
             (State::Done(r), STATUS) => {
                 let saved = r.outputs().map(|o| if o.replaced_original { "Replaced".into() } else { name(&o.path) });
-                (saved.chain((!r.note.is_empty()).then(|| r.note.clone())).collect::<Vec<_>>().join(" · "), c.gray)
+                (saved.chain((!r.note.is_empty()).then(|| r.note.clone())).collect::<Vec<_>>().join(" · "), draw::GRAY)
             }
-            (State::Done(r), 1) => (size_text(r.original_bytes), c.text),
+            (State::Done(r), 1) => (size_text(r.original_bytes), draw::TEXT),
             (State::Done(r), _) => match if column == 2 { &r.lossless } else { &r.lossy } {
-                Some(o) => return vec![(size_text(o.bytes), c.text), (change(r.original_bytes, o.bytes), c.accent)],
-                None => ("–".into(), c.faint),
+                Some(o) => return vec![(size_text(o.bytes), draw::TEXT), (change(r.original_bytes, o.bytes), draw::ACCENT)],
+                None => ("–".into(), draw::FAINT),
             },
             _ => return vec![],
         }]
@@ -806,14 +795,14 @@ impl App {
     // Drawing
 
     unsafe fn paint_background(&self, dc: HDC) {
-        let (c, area) = (self.colors.get(), self.list_area());
-        draw::fill(dc, self.client(), c.panel);
-        draw::fill(dc, area, c.line);
-        draw::fill(dc, RECT { top: area.top + 1, bottom: area.bottom - 1, ..area }, c.list);
+        let area = self.list_area();
+        draw::fill(dc, self.client(), draw::PANEL);
+        draw::fill(dc, area, draw::LINE);
+        draw::fill(dc, RECT { top: area.top + 1, bottom: area.bottom - 1, ..area }, draw::LIST);
         if !self.items.borrow().is_empty() {
             return;
         }
-        draw::outline(dc, draw::inset(area, self.px(MARGIN)), self.px(8), c.border, self.px(1).max(1), true);
+        draw::outline(dc, draw::inset(area, self.px(MARGIN)), self.px(8), draw::BORDER, self.px(1).max(1), true);
         let size = self.px(48);
         let (x, y) = ((area.right - size) / 2, (area.top + area.bottom) / 2 - self.px(80));
         if let Ok(instance) = GetModuleHandleW(None) {
@@ -829,11 +818,11 @@ impl App {
     }
 
     unsafe fn draw_button(&self, draw: &NMCUSTOMDRAW) {
-        let (c, dc, r, button) = (self.colors.get(), draw.hdc, draw.rc, draw.hdr.hwndFrom);
+        let (dc, r, button) = (draw.hdc, draw.rc, draw.hdr.hwndFrom);
         let (hot, pressed, enabled) = (draw.uItemState.contains(CDIS_HOT), draw.uItemState.contains(CDIS_SELECTED), IsWindowEnabled(button).as_bool());
         let (radius, line) = (self.px(5), self.px(1).max(1));
         let label;
-        draw::fill(dc, r, if button == self.hint_button { c.list } else { c.panel });
+        draw::fill(dc, r, if button == self.hint_button { draw::LIST } else { draw::PANEL });
         if let Some(group) = [&self.modes, &self.sizes].into_iter().find(|g| g.contains(&button)) {
             // Each button draws its part of the shared background.
             let (mut first, mut last, mut own) = (RECT::default(), RECT::default(), RECT::default());
@@ -841,70 +830,60 @@ impl App {
                 let _ = GetWindowRect(control, rect);
             }
             let whole = RECT { left: first.left - own.left, right: last.right - own.left, ..r };
-            draw::round(dc, whole, radius, c.track);
+            draw::round(dc, whole, radius, draw::TRACK);
             let checked = send(button, BM_GETCHECK, 0, 0) == BST_CHECKED.0 as isize;
             let pill = draw::inset(r, self.px(2));
-            if checked && c.is_high_contrast {
-                draw::round(dc, pill, radius - line, c.accent);
-            } else if checked {
-                draw::round(dc, pill, radius - line, c.border);
-                draw::round(dc, draw::inset(pill, line), radius - line * 2, c.button);
+            if checked {
+                draw::round(dc, pill, radius - line, draw::BORDER);
+                draw::round(dc, draw::inset(pill, line), radius - line * 2, draw::BUTTON);
             }
-            if c.is_high_contrast {
-                draw::outline(dc, whole, radius, c.border, line, false);
-            }
-            label = match checked {
-                true if c.is_high_contrast => c.on_accent,
-                true => c.text,
-                false if hot => c.text,
-                false => c.gray,
-            };
+            label = if checked || hot { draw::TEXT } else { draw::GRAY };
         } else {
             let primary = enabled && (button == self.hint_button || button == self.update || button == self.again && self.is_outdated.get());
             let (border, back) = match primary {
-                true if hot || pressed => (c.accent_hot, c.accent_hot),
-                true => (c.accent, c.accent),
-                false if !enabled => (c.line, c.panel),
-                false => (c.border, if pressed { c.button_pressed } else if hot { c.button_hot } else { c.button }),
+                true if hot || pressed => (draw::ACCENT_HOT, draw::ACCENT_HOT),
+                true => (draw::ACCENT, draw::ACCENT),
+                false if !enabled => (draw::LINE, draw::PANEL),
+                false => (draw::BORDER, if pressed { draw::BUTTON_PRESSED } else if hot { draw::BUTTON_HOT } else { draw::BUTTON }),
             };
             draw::round(dc, r, radius, border);
             draw::round(dc, draw::inset(r, line), radius - line, back);
-            label = if primary { c.on_accent } else if enabled { c.text } else { c.faint };
+            label = if primary { draw::ON_ACCENT } else if enabled { draw::TEXT } else { draw::FAINT };
         }
         draw::text(dc, self.font.get(), &text_of(button), r, label, DT_CENTER);
         if self.has_visible_focus(button) {
-            draw::outline(dc, r, radius, c.text, line * 2, false);
+            draw::outline(dc, r, radius, draw::TEXT, line * 2, false);
         }
     }
 
     unsafe fn draw_slider(&self, draw: &NMCUSTOMDRAW) {
-        let (c, dc) = (self.colors.get(), draw.hdc);
+        let dc = draw.hdc;
         let mut r = RECT::default();
         let _ = GetClientRect(self.slider, &mut r);
         let settings = self.settings();
-        let accent = if settings.mode == Mode::Lossless { c.faint } else { c.accent };
-        draw::fill(dc, r, c.panel);
+        let accent = if settings.mode == Mode::Lossless { draw::FAINT } else { draw::ACCENT };
+        draw::fill(dc, r, draw::PANEL);
         let (radius, half_line) = (self.px(9), self.px(2));
         let (x, y) = (radius + (r.right - radius * 2) * (settings.quality - 30) / 70, r.bottom / 2);
         let line = RECT { left: 0, top: y - half_line, right: r.right, bottom: y + half_line };
-        draw::round(dc, line, half_line, if c.is_high_contrast { c.gray } else { c.border });
+        draw::round(dc, line, half_line, draw::BORDER);
         draw::round(dc, RECT { right: x, ..line }, half_line, accent);
         let circle = |radius: i32, color| draw::round(dc, RECT { left: x - radius, top: y - radius, right: x + radius, bottom: y + radius }, radius, color);
-        circle(radius, c.border);
-        circle(radius - self.px(1).max(1), c.button);
+        circle(radius, draw::BORDER);
+        circle(radius - self.px(1).max(1), draw::BUTTON);
         circle(self.px(if GetCapture() == self.slider { 4 } else { 5 }), accent);
         if self.has_visible_focus(self.slider) {
-            draw::outline(dc, r, self.px(5), c.text, self.px(2), false);
+            draw::outline(dc, r, self.px(5), draw::TEXT, self.px(2), false);
         }
     }
 
     unsafe fn draw_header(&self, draw: &NMCUSTOMDRAW) -> LRESULT {
-        let (c, header, dc) = (self.colors.get(), draw.hdr.hwndFrom, draw.hdc);
+        let (header, dc) = (draw.hdr.hwndFrom, draw.hdc);
         let mut client = RECT::default();
         let _ = GetClientRect(header, &mut client);
         let background = |r: RECT| {
-            draw::fill(dc, r, c.list);
-            draw::fill(dc, RECT { left: r.left.max(self.px(CELL)), top: r.bottom - 1, ..r }, c.line);
+            draw::fill(dc, r, draw::LIST);
+            draw::fill(dc, RECT { left: r.left.max(self.px(CELL)), top: r.bottom - 1, ..r }, draw::LINE);
         };
         LRESULT(if draw.dwDrawStage == CDDS_PREPAINT {
             CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT
@@ -912,7 +891,7 @@ impl App {
             background(draw.rc);
             if let Some((title, _)) = COLUMNS.get(draw.dwItemSpec) {
                 let r = RECT { left: draw.rc.left + self.px(CELL), ..draw.rc };
-                draw::text(dc, self.small_font.get(), &title.to_string().unwrap_or_default(), r, c.gray, DT_LEFT);
+                draw::text(dc, self.small_font.get(), &title.to_string().unwrap_or_default(), r, draw::GRAY, DT_LEFT);
             }
             CDRF_SKIPDEFAULT
         } else {
@@ -932,19 +911,16 @@ impl App {
     }
 
     unsafe fn draw_row(&self, draw: &NMCUSTOMDRAW) {
-        let (c, dc, row) = (self.colors.get(), draw.hdc, draw.dwItemSpec);
+        let (dc, row) = (draw.hdc, draw.dwItemSpec);
         let bounds = self.row_rect(row);
         let mut client = RECT::default();
         let _ = GetClientRect(self.list, &mut client);
         let line = RECT { left: 0, right: client.right, ..bounds };
-        draw::fill(dc, line, c.list);
+        draw::fill(dc, line, draw::LIST);
         let selected = send(self.list, LVM_GETITEMSTATE, row, LVIS_SELECTED.0 as isize) != 0;
         let pill = RECT { left: 0, top: line.top + self.px(1), right: line.right - self.px(MARGIN - CELL), bottom: line.bottom - self.px(1) };
         if selected || draw.uItemState.contains(CDIS_HOT) {
-            draw::round(dc, pill, self.px(5), if selected { c.row_selected } else { c.row_hot });
-            if c.is_high_contrast {
-                draw::outline(dc, pill, self.px(5), if selected { c.accent } else { c.border }, self.px(if selected { 2 } else { 1 }), false);
-            }
+            draw::round(dc, pill, self.px(5), if selected { draw::ROW_SELECTED } else { draw::ROW_HOT });
         }
         // Nothing was compressed, so the reason gets the space of the sizes too.
         let is_failed = matches!(self.items.borrow().get(row), Some(Item { state: State::Failed(_), .. }));
@@ -971,7 +947,7 @@ impl App {
             rest.top = self.row_rect(count - 1).bottom;
         }
         if rest.top < rest.bottom {
-            draw::fill(dc, rest, self.colors.get().list);
+            draw::fill(dc, rest, draw::LIST);
         }
     }
 }
