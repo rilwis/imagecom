@@ -58,7 +58,7 @@ Shot $p 'list'
 # Switches while running, then uses the keyboard: to the list, to a row, and back to a setting.
 Theme 0; Shot $p 'list-dark'; Theme 1
 [Native]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
-[Windows.Forms.SendKeys]::SendWait('{TAB}{TAB}{TAB}{TAB}{DOWN}{DOWN}'); Start-Sleep 1
+[Windows.Forms.SendKeys]::SendWait('{TAB}{TAB}{TAB}{TAB}{TAB}{DOWN}{DOWN}'); Start-Sleep 1
 [Windows.Forms.SendKeys]::SendWait('+{TAB}+{TAB}{RIGHT}'); Start-Sleep 1
 Shot $p 'keyboard'
 "Memory: $([math]::Round($p.PrivateMemorySize64 / 1MB, 1)) MB"

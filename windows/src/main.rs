@@ -727,11 +727,13 @@ impl App {
         let header = &*(lparam.0 as *const NMHDR);
         if header.hwndFrom != self.list {
             let draw = (header.code == NM_CUSTOMDRAW).then(|| &*(lparam.0 as *const NMCUSTOMDRAW))?;
-            if draw.dwDrawStage == CDDS_PREPAINT {
-                match header.hwndFrom == self.slider {
-                    true => self.draw_slider(draw),
-                    false => self.draw_button(draw),
-                }
+            // Buttons also ask before erasing. Skipping that would skip the painting too.
+            if draw.dwDrawStage != CDDS_PREPAINT {
+                return Some(LRESULT(CDRF_DODEFAULT as isize));
+            }
+            match header.hwndFrom == self.slider {
+                true => self.draw_slider(draw),
+                false => self.draw_button(draw),
             }
             return Some(LRESULT(CDRF_SKIPDEFAULT as isize));
         }
