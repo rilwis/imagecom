@@ -648,11 +648,11 @@ impl App {
 
     unsafe fn about(&self) {
         let text = format!(
-            "Imagecom {}\n{}\n\nFree software under the GNU General Public License v3.0.\nhttps://github.com/rilwis/imagecom\n\nThis software is based in part on the work of the Independent JPEG Group.\n\nShow the licenses of the libraries it includes?",
-            updater::VERSION,
-            include_str!(concat!(env!("OUT_DIR"), "/copyright.txt"))
+            "{}\n\nFree software under the GNU General Public License v3.0.\n<a href=\"{url}\">{url}</a>\n\nThis software is based in part on the work of the Independent JPEG Group.\n\nShow the licenses of the libraries it includes?",
+            shell::copyright(),
+            url = "https://github.com/rilwis/imagecom"
         );
-        if MessageBoxW(Some(self.window), &HSTRING::from(text), w!("About Imagecom"), MB_YESNO | MB_DEFBUTTON2) == IDYES {
+        if shell::show(self.window, w!("About Imagecom"), &format!("Imagecom {}", updater::VERSION), &text, TDCBF_YES_BUTTON | TDCBF_NO_BUTTON, IDNO) == IDYES {
             let file = std::env::temp_dir().join("Imagecom licenses.txt");
             if std::fs::write(&file, include_str!("../../shared/Licenses.txt").replace('\n', "\r\n")).is_ok() {
                 shell::open(&file.to_string_lossy());

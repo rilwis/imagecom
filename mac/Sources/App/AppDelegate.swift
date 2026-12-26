@@ -42,8 +42,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return alert.runModal() == .alertFirstButtonReturn ? .terminateCancel : .terminateNow
     }
 
-    /// Without the build number, which macOS adds in parentheses.
-    @objc private func showAbout() { NSApp.orderFrontStandardAboutPanel(options: [.version: ""]) }
+    /// Without the build number, which macOS adds in parentheses. The copyright moves to the credits,
+    /// the only text that can hold a link: its second line is the website.
+    @objc private func showAbout() {
+        let notice = Bundle.main.object(forInfoDictionaryKey: "NSHumanReadableCopyright") as? String ?? ""
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        let credits = NSMutableAttributedString(string: notice, attributes: [
+            .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize), .foregroundColor: NSColor.labelColor, .paragraphStyle: style,
+        ])
+        if let line = notice.firstIndex(of: "\n") {
+            let site = notice[notice.index(after: line)...]
+            credits.addAttribute(.link, value: "https://\(site)", range: NSRange(site.startIndex..., in: notice))
+        }
+        NSApp.orderFrontStandardAboutPanel(options: [.version: "", .credits: credits, .init(rawValue: "Copyright"): ""])
+    }
 
     /// macOS always shows a menu with the app's name. The buttons have their own shortcuts.
     private func makeMenu() -> NSMenu {

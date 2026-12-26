@@ -49,7 +49,7 @@ Theme 0; Shot $p 'empty-dark'; Theme 1
 $about = [Native]::FindWindow('#32770', 'About Imagecom')
 if ($about -eq [IntPtr]::Zero) { throw 'No About window' }
 ShotWindow $about 'about'
-[Native]::PostMessage($about, 0x111, [IntPtr]7, [IntPtr]::Zero) | Out-Null; Start-Sleep 1
+[Native]::PostMessage($about, 0x466, [IntPtr]7, [IntPtr]::Zero) | Out-Null; Start-Sleep 1
 $p.CloseMainWindow() | Out-Null
 if (-not $p.WaitForExit(5000)) { throw 'The app did not close' }
 
