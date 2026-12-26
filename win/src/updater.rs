@@ -1,6 +1,6 @@
 //! Keeps the app up to date without the user doing anything: asks GitHub once a day, downloads and
 //! verifies in the background, then installs when the app quits or has been left unused for a while.
-//! Mirrors app/Updater.swift, except that Windows has no signature to compare, so releases carry an
+//! Mirrors mac/Sources/Core/Updater.swift, except that Windows has no signature to compare, so releases carry an
 //! ECDSA signature made with a key that never leaves the developer's machine.
 
 use crate::shell;
