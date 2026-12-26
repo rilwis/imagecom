@@ -10,6 +10,8 @@ public static class Native {
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr w, uint message, IntPtr wp, string lp, uint flags, uint wait, out IntPtr result);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr w, uint message, IntPtr wp, IntPtr lp);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string type, string title);
 }
 '@
 [Native]::SetProcessDPIAware() | Out-Null
@@ -18,14 +20,14 @@ $work = New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'imageco
 $release = Resolve-Path ../dist/Imagecom.exe
 "Size: $([math]::Round((Get-Item $release).Length / 1MB, 2)) MB"
 
-function Shot($process, $name) {
-    $process.Refresh()
+function Shot($process, $name) { $process.Refresh(); ShotWindow $process.MainWindowHandle $name }
+function ShotWindow($window, $name) {
     $r = New-Object Native+Rect
-    [Native]::GetWindowRect($process.MainWindowHandle, [ref]$r) | Out-Null
+    [Native]::GetWindowRect($window, [ref]$r) | Out-Null
     $b = New-Object Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
     $g = [Drawing.Graphics]::FromImage($b)
     $dc = $g.GetHdc()
-    [Native]::PrintWindow($process.MainWindowHandle, $dc, 2) | Out-Null
+    [Native]::PrintWindow($window, $dc, 2) | Out-Null
     $g.ReleaseHdc($dc)
     $b.Save((Join-Path $shots "$name.png"))
 }
@@ -42,6 +44,12 @@ $p = Start-Process $release -PassThru
 Start-Sleep 3
 Shot $p 'empty'
 Theme 0; Shot $p 'empty-dark'; Theme 1
+# About, from the system menu
+[Native]::PostMessage($p.MainWindowHandle, 0x112, [IntPtr]0x10, [IntPtr]::Zero) | Out-Null; Start-Sleep 1
+$about = [Native]::FindWindow('#32770', 'About Imagecom')
+if ($about -eq [IntPtr]::Zero) { throw 'No About window' }
+ShotWindow $about 'about'
+[Native]::PostMessage($about, 0x111, [IntPtr]7, [IntPtr]::Zero) | Out-Null; Start-Sleep 1
 $p.CloseMainWindow() | Out-Null
 if (-not $p.WaitForExit(5000)) { throw 'The app did not close' }
 

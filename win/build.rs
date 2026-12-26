@@ -8,17 +8,20 @@ fn main() {
     for name in ["IMAGECOM_VERSION", "IMAGECOM_FEED", "IMAGECOM_UPDATE_KEY"] {
         println!("cargo:rerun-if-env-changed={name}");
     }
-    // Both apps share one version, so one GitHub release updates both.
+    // Both apps share one version, so one GitHub release updates both, and one copyright.
     let plist = fs::read_to_string("../mac/Resources/Info.plist").unwrap();
-    let version = env::var("IMAGECOM_VERSION").unwrap_or_else(|_| {
-        let rest = plist.split("<key>CFBundleShortVersionString</key>").nth(1).unwrap();
+    let value = |key: &str| {
+        let rest = plist.split(&format!("<key>{key}</key>")).nth(1).unwrap();
         rest.split("<string>").nth(1).unwrap().split('<').next().unwrap().to_string()
-    });
+    };
+    let version = env::var("IMAGECOM_VERSION").unwrap_or_else(|_| value("CFBundleShortVersionString"));
+    let copyright = value("NSHumanReadableCopyright");
     println!("cargo:rustc-env=IMAGECOM_VERSION={version}");
 
     // The update test signs with its own key.
     let out = env::var("OUT_DIR").unwrap();
     let key = env::var("IMAGECOM_UPDATE_KEY").unwrap_or("update-key.bin".into());
+    fs::write(Path::new(&out).join("copyright.txt"), &copyright).unwrap();
     fs::copy(key, Path::new(&out).join("update-key.bin")).unwrap();
 
     let mut n: Vec<&str> = version.split('.').collect();
@@ -37,13 +40,14 @@ PRODUCTVERSION {0}
       VALUE "ProductName", "Imagecom"
       VALUE "FileVersion", "{version}"
       VALUE "ProductVersion", "{version}"
-      VALUE "LegalCopyright", "Copyright © 2026 Tran Ngoc Tuan Anh <rilwis@gmail.com>"
+      VALUE "LegalCopyright", "{1}"
     }}
   }}
   BLOCK "VarFileInfo" {{ VALUE "Translation", 0x409, 1200 }}
 }}
 "#,
-        n.join(",")
+        n.join(","),
+        copyright.replace('\n', ", ")
     );
     let dir = env::var("CARGO_MANIFEST_DIR").unwrap().replace('\\', "/");
     let rc = rc.replace("\"icon.ico\"", &format!("\"{dir}/icon.ico\"")).replace("\"app.manifest\"", &format!("\"{dir}/app.manifest\""));

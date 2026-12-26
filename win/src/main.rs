@@ -648,8 +648,9 @@ impl App {
 
     unsafe fn about(&self) {
         let text = format!(
-            "Imagecom {}\nCopyright © 2026 Tran Ngoc Tuan Anh <rilwis@gmail.com>\n\nFree software under the GNU General Public License v3.0.\nhttps://github.com/rilwis/imagecom\n\nThis software is based in part on the work of the Independent JPEG Group.\n\nShow the licenses of the libraries it includes?",
-            updater::VERSION
+            "Imagecom {}\n{}\n\nFree software under the GNU General Public License v3.0.\nhttps://github.com/rilwis/imagecom\n\nThis software is based in part on the work of the Independent JPEG Group.\n\nShow the licenses of the libraries it includes?",
+            updater::VERSION,
+            include_str!(concat!(env!("OUT_DIR"), "/copyright.txt"))
         );
         if MessageBoxW(Some(self.window), &HSTRING::from(text), w!("About Imagecom"), MB_YESNO | MB_DEFBUTTON2) == IDYES {
             let file = std::env::temp_dir().join("Imagecom licenses.txt");
