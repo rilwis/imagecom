@@ -1,7 +1,7 @@
 //! Keeps the app up to date without the user doing anything: asks GitHub once a day, downloads and
 //! verifies in the background, then installs when the app quits or has been left unused for a while.
-//! Mirrors mac/Sources/Core/Updater.swift, except that Windows has no signature to compare, so releases carry an
-//! ECDSA signature made with a key that never leaves the developer's machine.
+//! Mirrors mac/Sources/Core/Updater.swift, except that Windows has no signature to compare, so the exe ends
+//! with an ECDSA signature made with a key that never leaves the developer's machine.
 
 use crate::shell;
 use std::fs;
@@ -121,10 +121,8 @@ fn find() -> Result<String, String> {
 
 fn fetch(version: &str) -> Result<PathBuf, String> {
     let base = TEST_FEED.unwrap_or("https://github.com/rilwis/imagecom/releases/download");
-    let signature = get(&format!("{base}/{version}/Imagecom.exe.sig"), 1024)?;
     let exe = get(&format!("{base}/{version}/Imagecom.exe"), 64 << 20)?;
-    // The version is part of what is signed, so an old genuine build can't pose as a new one.
-    if !verify(PUBLIC_KEY, &[version.as_bytes(), &exe].concat(), &signature) {
+    if !verify(PUBLIC_KEY, version, &exe) {
         return Err("The download isn't signed by the developer.".into());
     }
     let new = beside("new")?;
@@ -207,14 +205,14 @@ impl Drop for Handle {
     }
 }
 
-/// ECDSA P-256 over SHA-256. The key is x‖y and the signature r‖s.
-pub fn verify(key: &[u8; 64], data: &[u8], signature: &[u8]) -> bool {
-    if signature.len() != 64 {
-        return false;
-    }
+/// The last 64 bytes of the file are an ECDSA P-256 signature (r‖s) over the version and the rest of the file.
+/// The version is part of what is signed, so an old genuine build can't pose as a new one. The key is x‖y.
+pub fn verify(key: &[u8; 64], version: &str, file: &[u8]) -> bool {
+    let Some((exe, signature)) = file.split_last_chunk::<64>() else { return false };
+    let data = [version.as_bytes(), exe].concat();
     unsafe {
         let mut hash = [0u8; 32];
-        if BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, data, &mut hash).is_err() {
+        if BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, &data, &mut hash).is_err() {
             return false;
         }
         let mut blob = BCRYPT_ECDSA_PUBLIC_P256_MAGIC.to_le_bytes().to_vec();

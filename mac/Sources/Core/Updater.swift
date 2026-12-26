@@ -132,15 +132,15 @@ final class Updater {
     }
 
     private nonisolated static func fetch(_ release: Release, _ network: URLSession) async throws -> URL {
-        guard let asset = release.assets.first(where: { $0.name == "Imagecom.zip" }) else { throw CocoaError(.fileNoSuchFile) }
+        guard let asset = release.assets.first(where: { $0.name == "Imagecom.dmg" }) else { throw CocoaError(.fileNoSuchFile) }
         let files = FileManager.default, app = Bundle.main.bundleURL
         guard files.isWritableFile(atPath: app.deletingLastPathComponent().path) else { throw CocoaError(.fileWriteNoPermission) }
-        let (zip, _) = try await network.download(from: asset.browser_download_url)
-        defer { try? files.removeItem(at: zip) }
+        let (dmg, _) = try await network.download(from: asset.browser_download_url)
+        defer { try? files.removeItem(at: dmg) }
         let temp = try files.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: app, create: true)
         do {
-            try run("/usr/bin/ditto", "-x", "-k", zip.path, temp.path)
             let new = temp.appendingPathComponent("Imagecom.app")
+            try copyApp(from: dmg, to: new, mount: temp.appendingPathComponent("disk").path)
             try verify(new)
             // A signature doesn't say which version is newer: refuse a genuine but older build.
             guard version(of: new) == release.tag_name else { throw CocoaError(.fileReadCorruptFile) }
@@ -149,6 +149,13 @@ final class Updater {
             try? files.removeItem(at: temp)
             throw error
         }
+    }
+
+    /// Opens the disk image without showing it.
+    private nonisolated static func copyApp(from dmg: URL, to new: URL, mount: String) throws {
+        try run("/usr/bin/hdiutil", "attach", "-quiet", "-nobrowse", "-readonly", "-mountpoint", mount, dmg.path)
+        defer { try? run("/usr/bin/hdiutil", "detach", "-quiet", "-force", mount) }
+        try run("/usr/bin/ditto", mount + "/Imagecom.app", new.path)
     }
 
     /// The new version must be signed with the same certificate as the running app.

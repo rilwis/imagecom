@@ -1,7 +1,7 @@
 #!/bin/zsh
 # ./build.sh        builds ../dist/Imagecom.app
 # ./build.sh test   runs the tests
-# ./build.sh dmg    builds the app, then .build/Imagecom.dmg to download and .build/Imagecom.zip for updates
+# ./build.sh dmg    builds the app, then .build/Imagecom.dmg, used to download and to update
 set -euo pipefail
 cd "${0:A:h}"
 export MACOSX_DEPLOYMENT_TARGET=13.0
@@ -23,9 +23,9 @@ if [[ ${1:-} == test ]]; then
   exec .build/tests
 fi
 
-if [[ ! -f Resources/AppIcon.icns ]]; then
+if [[ ! -f Resources/AppIcon.icns || ! -f ../win/icon.ico ]]; then
   swiftc $flags -parse-as-library Sources/Core/{Pixels,Compressor}.swift ../shared/icon/icon.swift -o .build/icon
-  .build/icon Resources/AppIcon.icns
+  .build/icon Resources/AppIcon.icns ../win/icon.ico
 fi
 
 app=../dist/Imagecom.app
@@ -70,7 +70,7 @@ if [[ ${1:-} == dmg ]]; then
   ln -s /Applications .build/dmg/Applications
   cp Resources/dmg-window .build/dmg/.DS_Store
   hdiutil create -quiet -volname Imagecom -srcfolder .build/dmg -fs HFS+ -format ULMO .build/Imagecom.dmg
-  # Installed copies update from the zip.
+  # 1.1.3 and older update from a zip. Drop it after a few releases.
   ditto -c -k --keepParent $app .build/Imagecom.zip
   ls -l .build/Imagecom.{dmg,zip}
 fi
