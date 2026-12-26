@@ -64,13 +64,11 @@ du -sh $app
 
 if [[ ${1:-} == dmg ]]; then
   # Resources/dmg-window is the .DS_Store with the window size and the place of the two icons.
-  rm -rf .build/dmg .build/Imagecom.{dmg,zip}
+  rm -rf .build/dmg .build/Imagecom.dmg
   mkdir .build/dmg
   ditto $app .build/dmg/Imagecom.app
   ln -s /Applications .build/dmg/Applications
   cp Resources/dmg-window .build/dmg/.DS_Store
   hdiutil create -quiet -volname Imagecom -srcfolder .build/dmg -fs HFS+ -format ULMO .build/Imagecom.dmg
-  # 1.1.3 and older update from a zip. Drop it after a few releases.
-  ditto -c -k --keepParent $app .build/Imagecom.zip
-  ls -l .build/Imagecom.{dmg,zip}
+  ls -l .build/Imagecom.dmg
 fi
