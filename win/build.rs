@@ -1,7 +1,7 @@
 use std::{env, fs, path::Path};
 
 fn main() {
-    println!("cargo:rerun-if-changed=../mac/Info.plist");
+    println!("cargo:rerun-if-changed=../mac/Resources/Info.plist");
     println!("cargo:rerun-if-changed=update-key.bin");
     println!("cargo:rerun-if-changed=app.manifest");
     println!("cargo:rerun-if-changed=icon.ico");
@@ -9,7 +9,7 @@ fn main() {
         println!("cargo:rerun-if-env-changed={name}");
     }
     // Both apps share one version, so one GitHub release updates both.
-    let plist = fs::read_to_string("../mac/Info.plist").unwrap();
+    let plist = fs::read_to_string("../mac/Resources/Info.plist").unwrap();
     let version = env::var("IMAGECOM_VERSION").unwrap_or_else(|_| {
         let rest = plist.split("<key>CFBundleShortVersionString</key>").nth(1).unwrap();
         rest.split("<string>").nth(1).unwrap().split('<').next().unwrap().to_string()

@@ -1,7 +1,7 @@
 name: Windows
 on:
   push:
-    paths: [win/**, shared/**, mac/Info.plist, .github/workflows/windows.yml]
+    paths: [win/**, shared/**, mac/Resources/Info.plist, .github/workflows/windows.yml]
 permissions:
   contents: read
 jobs:
@@ -22,9 +22,9 @@ jobs:
       - run: |
           choco install nasm -y --no-progress
           "C:\Program Files\NASM" >> $env:GITHUB_PATH
-      - run: cargo test --release --locked -- --nocapture --test-threads 4
+      - run: ./build.ps1 test
         if: matrix.part == 'test'
-      - run: cargo build --release --locked
+      - run: ./build.ps1
         if: matrix.part == 'app'
       - run: ./tests/smoke.ps1
         if: matrix.part == 'app'
@@ -33,5 +33,5 @@ jobs:
         with:
           name: Imagecom
           path: |
-            win/target/release/imagecom.exe
+            dist/Imagecom.exe
             win/target/shots/

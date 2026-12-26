@@ -15,7 +15,7 @@ public static class Native {
 [Native]::SetProcessDPIAware() | Out-Null
 $shots = New-Item -ItemType Directory -Force target/shots
 $work = New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'imagecom')
-$release = Resolve-Path target/release/imagecom.exe
+$release = Resolve-Path ../dist/Imagecom.exe
 "Size: $([math]::Round((Get-Item $release).Length / 1MB, 2)) MB"
 
 function Shot($process, $name) {
